@@ -60,18 +60,42 @@ import com.lormusic.app.ui.components.backdrop.effects.blur
 enum class LorTab(val route: String, val label: String, val filled: ImageVector, val outline: ImageVector) {
     LIBRARY("library", "Tracks", Icons.Filled.MusicNote, Icons.Outlined.MusicNote),
     PLAYLISTS("playlists", "Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
+    NEWS("news", "News", Icons.Filled.Newspaper, Icons.Outlined.Newspaper),
     SETTINGS("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings);
 
     fun getDisplayName(strings: com.lormusic.app.model.AppStrings): String {
         return when (this) {
             LIBRARY -> strings.navLibrary
             PLAYLISTS -> strings.navPlaylists
+            NEWS -> when (strings) {
+                com.lormusic.app.model.StringsRu -> "Новости"
+                com.lormusic.app.model.StringsKk -> "Жаңалықтар"
+                com.lormusic.app.model.StringsUk -> "Новини"
+                com.lormusic.app.model.StringsDe -> "Neuigkeiten"
+                com.lormusic.app.model.StringsPl -> "Aktualności"
+                else -> "News"
+            }
             SETTINGS -> strings.navSettings
         }
     }
 }
 
-val DEFAULT_LOR_TAB_ORDER: List<LorTab> = listOf(LorTab.PLAYLISTS, LorTab.LIBRARY, LorTab.SETTINGS)
+private var newsTabPrefState: MutableState<Boolean>? = null
+
+fun newsTabPreference(context: android.content.Context): State<Boolean> {
+    val existing = newsTabPrefState
+    if (existing != null) return existing
+    val prefs = context.getSharedPreferences("lormusic_ui_prefs", android.content.Context.MODE_PRIVATE)
+    return mutableStateOf(prefs.getBoolean("show_news_tab", true)).also { newsTabPrefState = it }
+}
+
+fun setNewsTabEnabled(context: android.content.Context, enabled: Boolean) {
+    context.getSharedPreferences("lormusic_ui_prefs", android.content.Context.MODE_PRIVATE)
+        .edit().putBoolean("show_news_tab", enabled).apply()
+    newsTabPrefState?.value = enabled
+}
+
+val DEFAULT_LOR_TAB_ORDER: List<LorTab> = listOf(LorTab.PLAYLISTS, LorTab.LIBRARY, LorTab.NEWS, LorTab.SETTINGS)
 
 fun normalizeLorTabOrder(order: List<LorTab>): List<LorTab> {
     val unique = order.distinct()
@@ -143,7 +167,12 @@ fun LorBottomNavBar(
     useExpressive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val tabs = remember(tabOrder) { normalizeLorTabOrder(tabOrder) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val showNews by remember(context) { newsTabPreference(context) }
+    val tabs = remember(tabOrder, showNews) {
+        val norm = normalizeLorTabOrder(tabOrder)
+        if (showNews) norm else norm.filter { it != LorTab.NEWS }
+    }
     if (useExpressive) {
         val strings = com.lormusic.app.model.LocalStrings.current
         ExpressiveNavigationBar(items = tabs, selectedItem = selected, onSelect = onSelect,

@@ -24,6 +24,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ElectricBolt
@@ -38,7 +39,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -144,6 +147,13 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
     var restoreSystemCategory by rememberSaveable { mutableStateOf(false) }
     var glassRequest by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(LorTab.LIBRARY) }
+    var openNavigationRequest by remember { mutableStateOf(false) }
+    val showNewsTab by remember(context) { com.lormusic.app.ui.components.newsTabPreference(context) }
+    LaunchedEffect(showNewsTab) {
+        if (!showNewsTab && selectedTab == LorTab.NEWS) {
+            selectedTab = LorTab.LIBRARY
+        }
+    }
     var showNowPlaying by remember { mutableStateOf(false) }
     var songForActionsSheet by remember { mutableStateOf<Song?>(null) }
     var pendingTrackVisibility by remember { mutableStateOf<Pair<Song, Boolean>?>(null) }
@@ -579,6 +589,109 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                             onBackToLibrary = { selectedTab = LorTab.LIBRARY }
                                         )
 
+                                        LorTab.NEWS -> {
+                                            val langCode = appLanguage.contentLanguageCode
+                                            val newsTitle = when (langCode) {
+                                                "ru" -> "Новости пока недоступны"
+                                                "kk" -> "Жаңалықтар әзірге қолжетімсіз"
+                                                "uk" -> "Новини поки недоступні"
+                                                "de" -> "Neuigkeiten noch nicht verfügbar"
+                                                "pl" -> "Aktualności są jeszcze niedostępne"
+                                                else -> "News is not available yet"
+                                            }
+                                            val newsPlanned = when (langCode) {
+                                                "ru" -> "Раздел новостей планируется в версии 1.9.2."
+                                                "kk" -> "Жаңалықтар бөлімі 1.9.2 нұсқасында жоспарланған."
+                                                "uk" -> "Розділ новин планується у версії 1.9.2."
+                                                "de" -> "Der Bereich Neuigkeiten ist für Version 1.9.2 geplant."
+                                                "pl" -> "Sekcja aktualności jest planowana na wersję 1.9.2."
+                                                else -> "The News section is planned for version 1.9.2."
+                                            }
+                                            val newsHideHint = when (langCode) {
+                                                "ru" -> "Вы можете скрыть вкладку новостей в настройках навигации."
+                                                "kk" -> "Жаңалықтар қойындысын навигация баптауларында жасыруға болады."
+                                                "uk" -> "Ви можете приховати вкладку новин у налаштуваннях навігації."
+                                                "de" -> "Du kannst den Neuigkeiten-Tab in den Navigationseinstellungen ausblenden."
+                                                "pl" -> "Możesz ukryć kartę aktualności w ustawieniach nawigacji."
+                                                else -> "You can hide the News tab in Navigation settings."
+                                            }
+                                            val openNavLabel = when (langCode) {
+                                                "ru" -> "Открыть настройки навигации"
+                                                "kk" -> "Навигация баптауларын ашу"
+                                                "uk" -> "Відкрити налаштування навігації"
+                                                "de" -> "Navigationseinstellungen öffnen"
+                                                "pl" -> "Otwórz ustawienia nawigacji"
+                                                else -> "Open Navigation settings"
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(MaterialTheme.colorScheme.background)
+                                                    .hazeSource(state = hazeState)
+                                                    .appBackdropSource()
+                                                    .padding(horizontal = 28.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                                    modifier = Modifier.padding(bottom = 84.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(68.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Newspaper,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(32.dp)
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(
+                                                        text = newsTitle,
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                                    )
+                                                    Text(
+                                                        text = newsPlanned,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                                    )
+                                                    Spacer(Modifier.height(6.dp))
+                                                    Text(
+                                                        text = newsHideHint,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                                    )
+                                                    Spacer(Modifier.height(4.dp))
+                                                    FilledTonalButton(
+                                                        onClick = {
+                                                            openNavigationRequest = true
+                                                            selectedTab = LorTab.SETTINGS
+                                                        },
+                                                        shape = CircleShape
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Navigation,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(openNavLabel)
+                                                    }
+                                                }
+                                            }
+                                        }
+
                                         LorTab.SETTINGS -> {
                                             val visibleTotalSongs = remember(allSongs, hideDemoTracks, hiddenSongIds) {
                                                 allSongs.count {
@@ -594,6 +707,8 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                 },
                                                 openLiquidGlass = glassRequest,
                                                 onLiquidGlassOpened = { glassRequest = false },
+                                                openNavigation = openNavigationRequest,
+                                                onNavigationOpened = { openNavigationRequest = false },
                                                 expressiveHeader = playerViewModel.expressiveHeader.value,
                                                 materialArrows = playerViewModel.materialArrows.value,
                                                 onToggleExpressiveHeader = playerViewModel::setExpressiveHeader,

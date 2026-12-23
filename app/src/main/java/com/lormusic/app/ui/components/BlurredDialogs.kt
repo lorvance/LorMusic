@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -173,7 +174,12 @@ fun BlurredAlertDialog(
                 .background(baseSurface, shape)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), shape)
             useGlass && isLiquidGlassSupported() -> Modifier
-                .liquidGlass(shape as? androidx.compose.foundation.shape.CornerBasedShape ?: RoundedCornerShape(28.dp), hazeState = hazeState, enableBlur = true)
+                .liquidGlass(
+                    shape as? androidx.compose.foundation.shape.CornerBasedShape ?: RoundedCornerShape(28.dp),
+                    hazeState = hazeState,
+                    enableBlur = true,
+                    interactive = false
+                )
                 .background(baseSurface.copy(alpha = 0.32f), shape)
             else -> Modifier
                 .hazeEffect(state = hazeState) {
@@ -262,16 +268,21 @@ fun BlurredAlertDialog(
                         )
                     )
                     if (dismissButton != null) {
+                        val dismissInteraction = io.github.ntvien.liquidglass.rememberGlassInteraction()
+                        val dismissStretch = dismissInteraction.stretchLayer(CircleShape)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .then(dismissInteraction.gestureModifier)
+                                .then(if (dismissStretch != null) Modifier.graphicsLayer(dismissStretch) else Modifier)
                                 .heightIn(min = 46.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (isDark) Color.White.copy(alpha = 0.09f)
                                     else Color.Black.copy(alpha = 0.06f)
                                 )
-                                .border(1.dp, borderBrush, CircleShape),
+                                .border(1.dp, borderBrush, CircleShape)
+                                .then(dismissInteraction.highlightModifier),
                             contentAlignment = Alignment.Center,
                             propagateMinConstraints = true
                         ) {
@@ -288,13 +299,18 @@ fun BlurredAlertDialog(
                             }
                         }
                     }
+                    val confirmInteraction = io.github.ntvien.liquidglass.rememberGlassInteraction()
+                    val confirmStretch = confirmInteraction.stretchLayer(CircleShape)
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .then(confirmInteraction.gestureModifier)
+                            .then(if (confirmStretch != null) Modifier.graphicsLayer(confirmStretch) else Modifier)
                             .heightIn(min = 46.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.36f else 0.22f))
-                            .border(1.dp, borderBrush, CircleShape),
+                            .border(1.dp, borderBrush, CircleShape)
+                            .then(confirmInteraction.highlightModifier),
                         contentAlignment = Alignment.Center,
                         propagateMinConstraints = true
                     ) {

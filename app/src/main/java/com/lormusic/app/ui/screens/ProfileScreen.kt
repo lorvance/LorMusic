@@ -106,6 +106,8 @@ enum class SettingsCategory {
 internal fun ProfileScreen(
     openLiquidGlass: Boolean = false,
     onLiquidGlassOpened: () -> Unit = {},
+    openNavigation: Boolean = false,
+    onNavigationOpened: () -> Unit = {},
     onboardingMode: Boolean = false,
     onFinishOnboarding: (() -> Unit)? = null,
     totalSongsCount: Int,
@@ -226,6 +228,12 @@ internal fun ProfileScreen(
         if (openLiquidGlass) {
             activeCategory = SettingsCategory.LIQUID_GLASS
             onLiquidGlassOpened()
+        }
+    }
+    LaunchedEffect(openNavigation) {
+        if (openNavigation) {
+            activeCategory = SettingsCategory.NAVIGATION
+            onNavigationOpened()
         }
     }
 
@@ -684,6 +692,45 @@ internal fun ProfileScreen(
                                     Switch(
                                         checked = betaAutoHideNavBar,
                                         onCheckedChange = onToggleBetaAutoHideNavBar
+                                    )
+                                }
+                            )
+                            SettingsDivider()
+                            val showNewsTab = remember(context) { com.lormusic.app.ui.components.newsTabPreference(context) }
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                headlineContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            when (appLanguage.contentLanguageCode) {
+                                                "ru" -> "Вкладка новостей"
+                                                "kk" -> "Жаңалықтар қойындысы"
+                                                "uk" -> "Вкладка новин"
+                                                "de" -> "Neuigkeiten-Tab"
+                                                "pl" -> "Karta aktualności"
+                                                else -> "News tab"
+                                            }
+                                        )
+                                        com.lormusic.app.ui.components.NewBadge()
+                                    }
+                                },
+                                supportingContent = {
+                                    Text(
+                                        when (appLanguage.contentLanguageCode) {
+                                            "ru" -> "Показывать кнопку новостей в панели навигации"
+                                            "kk" -> "Навигация панелінде жаңалықтар батырмасын көрсету"
+                                            "uk" -> "Показувати кнопку новин на панелі навігації"
+                                            "de" -> "Neuigkeiten-Schaltfläche in der Navigationsleiste anzeigen"
+                                            "pl" -> "Pokaż przycisk aktualności na pasku nawigacji"
+                                            else -> "Show the news button in the navigation bar"
+                                        }
+                                    )
+                                },
+                                leadingContent = { Icon(Icons.Filled.Newspaper, contentDescription = null) },
+                                trailingContent = {
+                                    Switch(
+                                        checked = showNewsTab.value,
+                                        onCheckedChange = { com.lormusic.app.ui.components.setNewsTabEnabled(context, it) }
                                     )
                                 }
                             )

@@ -74,12 +74,13 @@ fun Modifier.liquidGlass(
     shape: CornerBasedShape,
     hazeState: HazeState? = null,
     enableBlur: Boolean = true,
-    exportedBackdrop: LayerBackdrop? = null
+    exportedBackdrop: LayerBackdrop? = null,
+    interactive: Boolean = true
 ): Modifier {
     return this.modernLiquidGlass(
         style = headerGlassStyle(enableBlur),
         shape = shape,
-        interaction = io.github.ntvien.liquidglass.rememberGlassInteraction(),
+        interaction = if (interactive) io.github.ntvien.liquidglass.rememberGlassInteraction() else null,
     )
 }
 

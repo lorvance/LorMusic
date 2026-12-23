@@ -1,5 +1,11 @@
 package com.lormusic.app
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -146,6 +152,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
     var input by remember { mutableStateOf("") }
     val endpoint = BuildConfig.LORRAINE_ENDPOINT
     var busy by remember { mutableStateOf(false) }
+    var busyAnalyzingImage by remember { mutableStateOf(false) }
 
     LaunchedEffect(chatId, turns) { if (turns.isNotEmpty()) scroll.scrollToItem(turns.lastIndex) }
     var chatQuery by remember { mutableStateOf("") }
@@ -388,6 +395,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
         }
         feedback = null
         busy = true
+        busyAnalyzingImage = imageDataUris.isNotEmpty()
         scope.launch {
             try {
                 val savedImagePaths = if (replaceIndex == null && imageDataUris.isNotEmpty()) {
@@ -450,6 +458,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                 feedback = labels[10]
             } finally {
                 busy = false
+                busyAnalyzingImage = false
             }
         }
     }
@@ -485,6 +494,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                 feedback = ui.archiveError
             } finally {
                 busy = false
+                busyAnalyzingImage = false
             }
         }
     }
@@ -509,6 +519,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                 feedback = ui.voiceError
             } finally {
                 busy = false
+                busyAnalyzingImage = false
             }
         }
     }
@@ -797,6 +808,60 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                             }
                                         }
                                     }
+                                    if (busy) {
+                                        item(key = "lorraine_thinking_status") {
+                                            val statusText = if (busyAnalyzingImage) {
+                                                when (language) {
+                                                    "ru" -> "Изучаю изображение"
+                                                    "kk" -> "Суретті зерттеп жатырмын"
+                                                    "uk" -> "Вивчаю зображення"
+                                                    "de" -> "Bild wird analysiert"
+                                                    "pl" -> "Analizuję obraz"
+                                                    else -> "Analyzing image"
+                                                }
+                                            } else {
+                                                when (language) {
+                                                    "ru" -> "Думаю"
+                                                    "kk" -> "Ойланып жатырмын"
+                                                    "uk" -> "Думаю"
+                                                    "de" -> "Ich denke nach"
+                                                    "pl" -> "Myślę"
+                                                    else -> "Thinking"
+                                                }
+                                            }
+                                            val shimmerTransition = rememberInfiniteTransition(label = "lorraineThinkingShimmer")
+                                            val shimmerShift by shimmerTransition.animateFloat(
+                                                initialValue = -180f,
+                                                targetValue = 420f,
+                                                animationSpec = infiniteRepeatable(
+                                                    animation = tween(durationMillis = 1500, easing = LinearEasing),
+                                                    repeatMode = RepeatMode.Restart
+                                                ),
+                                                label = "lorraineThinkingShift"
+                                            )
+                                            val baseGray = colors.onSurfaceVariant.copy(alpha = 0.48f)
+                                            val highlight = colors.onSurface.copy(alpha = 0.94f)
+                                            val shimmerBrush = Brush.linearGradient(
+                                                colors = listOf(baseGray, baseGray, highlight, baseGray, baseGray),
+                                                start = androidx.compose.ui.geometry.Offset(shimmerShift - 110f, 0f),
+                                                end = androidx.compose.ui.geometry.Offset(shimmerShift + 110f, 0f)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 10.dp),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) {
+                                                Text(
+                                                    text = statusText,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        brush = shimmerBrush,
+                                                        fontWeight = FontWeight.Medium
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -916,7 +981,6 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                     trailingIcon = { Text("×") }, enabled = !busy)
                             }
                             downloadProgress?.let { WavyLinearProgressIndicator(it, Modifier.fillMaxWidth().height(14.dp)) }
-                            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                             val fileLabel = beta190Text("Выбрать файл", "Choose file", "Вибрати файл", "Datei auswählen", "Wybierz plik")
                             val photoLabel = beta190Text("Выбрать фото", "Choose photo", "Вибрати фото", "Foto auswählen", "Wybierz zdjęcie")
                             val chooseFile = { pickFile.launch(arrayOf("text/plain", "text/markdown", "text/csv", "application/json")) }

@@ -899,34 +899,46 @@ private fun PlaylistDetailContent(
                     }
                     if (!playlist.isSystem) {
                         Spacer(Modifier.width(10.dp))
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(44.dp)
-                                .then(bubbleModifier(CircleShape))
-                                .clickable { showAddTracksDialog = true },
-                            contentAlignment = Alignment.Center
+                                .height(44.dp)
+                                .then(bubbleModifier(CircleShape)),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = strings.addTracksButton,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showAddTracksDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = strings.addTracksButton,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
                             )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .then(bubbleModifier(CircleShape))
-                                .clickable { showDeleteConfirmDialog = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = strings.deletePlaylist,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showDeleteConfirmDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = strings.deletePlaylist,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     } else {
                         Spacer(Modifier.width(44.dp))
