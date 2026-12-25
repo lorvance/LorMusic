@@ -87,7 +87,15 @@ import javax.net.ssl.HttpsURLConnection
 
 private data class Command(val action: String, val argument: String = "", val reply: String = "")
 
-private enum class LorraineStatus { NONE, THINKING, ANALYZING_IMAGE, SEARCHING_WEB }
+private enum class LorraineStatus {
+    NONE,
+    THINKING,
+    ANALYZING_IMAGE,
+    SEARCHING_WEB,
+    MATCHING_GITHUB_URL,
+    STUDYING_GITHUB_REPO,
+    STUDYING_GITHUB_USER
+}
 
 private fun buildExtraSystemPrompt(language: String, hasImages: Boolean, webContext: String = ""): String = buildString {
     if (LorraineStore.customInstructions.isNotEmpty()) {
@@ -283,6 +291,7 @@ internal fun LorraineScreen(
     }
     val limitsSnap = LorraineStore.snapshot(context, nowMs)
     var showLimitsSheet by remember { mutableStateOf(false) }
+    var fullscreenImage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val history = remember(context) { LorraineHistory(context.applicationContext) }
     var chats by remember(history) { mutableStateOf(history.load()) }
     var chatId by remember { mutableStateOf(chats.firstOrNull()?.id ?: LorraineThread().id) }
@@ -570,7 +579,33 @@ internal fun LorraineScreen(
                     attachment = null
                     attachedImages = emptyList()
                 }
-                var answer = if (local.action != "chat") local else askLorraine(endpoint, request, language, imageDataUris)
+                var preContext = ""
+                if (local.action == "chat" && LorraineStore.webSearchEnabled) {
+                    val directTarget = LorraineWebSearch.detectGitHubTarget(effectivePrompt)
+                    val ghTarget = directTarget ?: if (LorraineWebSearch.isGitHubFollowUpQuestion(effectivePrompt)) {
+                        previous.asReversed().firstNotNullOfOrNull { turn ->
+                            LorraineWebSearch.detectGitHubTarget(turn.content)
+                        }
+                    } else null
+                    if (ghTarget != null) {
+                        if (directTarget != null && ghTarget.inferredFromText) {
+                            busyStatus = LorraineStatus.MATCHING_GITHUB_URL
+                            delay(450)
+                        }
+                        preContext = when (ghTarget) {
+                            is LorraineWebSearch.GitHubTarget.Repo -> {
+                                busyStatus = LorraineStatus.STUDYING_GITHUB_REPO
+                                LorraineWebSearch.fetchGitHubRepoContext(ghTarget.owner, ghTarget.repo)
+                            }
+                            is LorraineWebSearch.GitHubTarget.User -> {
+                                busyStatus = LorraineStatus.STUDYING_GITHUB_USER
+                                LorraineWebSearch.fetchGitHubUserContext(ghTarget.username)
+                            }
+                        }
+                        busyStatus = LorraineStatus.THINKING
+                    }
+                }
+                var answer = if (local.action != "chat") local else askLorraine(endpoint, request, language, imageDataUris, webContext = preContext)
                 var foundRemoteImages = emptyList<String>()
 
                 if (answer.action == "chat" && LorraineStore.webSearchEnabled) {
@@ -1000,6 +1035,7 @@ internal fun LorraineScreen(
                                                                         modifier = Modifier
                                                                             .sizeIn(maxWidth = 220.dp, maxHeight = 220.dp)
                                                                             .clip(RoundedCornerShape(18.dp))
+                                                                            .clickable { fullscreenImage = path to false }
                                                                     )
                                                                 }
                                                             }
@@ -1052,6 +1088,7 @@ internal fun LorraineScreen(
                                                                     modifier = Modifier
                                                                         .size(width = 168.dp, height = 136.dp)
                                                                         .clip(RoundedCornerShape(16.dp))
+                                                                        .clickable { fullscreenImage = imgUrl to true }
                                                                 )
                                                             }
                                                         }
@@ -1090,6 +1127,30 @@ internal fun LorraineScreen(
                                                     "de" -> "Suche im Internet"
                                                     "pl" -> "Szukam w internecie"
                                                     else -> "Searching the web"
+                                                }
+                                                LorraineStatus.MATCHING_GITHUB_URL -> when (language) {
+                                                    "ru" -> "Сопоставляю ссылку на репозиторий"
+                                                    "kk" -> "Репозиторий сілтемесін сәйкестендірудемін"
+                                                    "uk" -> "Зіставляю посилання на репозиторій"
+                                                    "de" -> "Repository-Link wird zugeordnet"
+                                                    "pl" -> "Dopasowuję link do repozytorium"
+                                                    else -> "Matching repository URL"
+                                                }
+                                                LorraineStatus.STUDYING_GITHUB_REPO -> when (language) {
+                                                    "ru" -> "Изучаю проект на GitHub"
+                                                    "kk" -> "GitHub жобасын зерттеп жатырмын"
+                                                    "uk" -> "Вивчаю проєкт на GitHub"
+                                                    "de" -> "Untersuche GitHub-Projekt"
+                                                    "pl" -> "Analizuję projekt na GitHub"
+                                                    else -> "Studying GitHub project"
+                                                }
+                                                LorraineStatus.STUDYING_GITHUB_USER -> when (language) {
+                                                    "ru" -> "Изучаю пользователя GitHub"
+                                                    "kk" -> "GitHub пайдаланушысын зерттеп жатырмын"
+                                                    "uk" -> "Вивчаю користувача GitHub"
+                                                    "de" -> "Untersuche GitHub-Benutzer"
+                                                    "pl" -> "Analizuję użytkownika GitHub"
+                                                    else -> "Studying GitHub user"
                                                 }
                                                 else -> when (language) {
                                                     "ru" -> "Думаю"
@@ -1409,14 +1470,89 @@ internal fun LorraineScreen(
                                 }
                             }
                         }
-                        if (showLimitsSheet) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showLimitsSheet,
+                            enter = androidx.compose.animation.fadeIn(tween(220)),
+                            exit = androidx.compose.animation.fadeOut(tween(180))
+                        ) {
                             LorraineLimitsSheet(
                                 lang = language,
                                 hazeState = haze,
                                 enableBlur = enableBlur,
                                 useGlass = useGlass,
+                                sheetModifier = Modifier.animateEnterExit(
+                                    enter = androidx.compose.animation.slideInVertically(
+                                        animationSpec = androidx.compose.animation.core.spring(
+                                            dampingRatio = 0.86f,
+                                            stiffness = 380f
+                                        ),
+                                        initialOffsetY = { it }
+                                    ),
+                                    exit = androidx.compose.animation.slideOutVertically(
+                                        animationSpec = tween(200),
+                                        targetOffsetY = { it }
+                                    )
+                                ),
                                 onDismiss = { showLimitsSheet = false }
                             )
+                        }
+                        fullscreenImage?.let { (imgSource, isRemote) ->
+                            Dialog(
+                                onDismissRequest = { fullscreenImage = null },
+                                properties = DialogProperties(usePlatformDefaultWidth = false)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.94f))
+                                        .clickable { fullscreenImage = null },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isRemote) {
+                                        RemoteUrlImage(
+                                            url = imgSource,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(16.dp)
+                                        )
+                                    } else {
+                                        val fullBmp by produceState<android.graphics.Bitmap?>(null, imgSource) {
+                                            value = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val f = java.io.File(imgSource)
+                                                    if (f.exists()) android.graphics.BitmapFactory.decodeFile(imgSource) else null
+                                                }.getOrNull()
+                                            }
+                                        }
+                                        fullBmp?.let { bitmap ->
+                                            Image(
+                                                bitmap = bitmap.asImageBitmap(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(16.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { fullscreenImage = null },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .statusBarsPadding()
+                                            .padding(16.dp)
+                                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(android.R.drawable.ic_menu_close_clear_cancel),
+                                            contentDescription = null,
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+                            }
                         }
                         if (showImagePicker) {
                             ImagePicker(

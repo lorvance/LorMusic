@@ -43,15 +43,15 @@ class PlaybackService : MediaSessionService() {
             activityIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val notificationProvider = DefaultMediaNotificationProvider(this)
+        notificationProvider.setSmallIcon(R.drawable.ic_notification_lormusic)
+        setMediaNotificationProvider(notificationProvider)
+
         val session = MediaSession.Builder(this, player)
             .setSessionActivity(pendingIntent)
             .build()
         mediaSession = session
         addSession(session)
-
-        val notificationProvider = DefaultMediaNotificationProvider(this)
-        notificationProvider.setSmallIcon(R.drawable.ic_notification_lormusic)
-        setMediaNotificationProvider(notificationProvider)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

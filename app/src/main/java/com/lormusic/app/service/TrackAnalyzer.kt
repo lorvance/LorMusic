@@ -127,13 +127,13 @@ internal class TrackAnalyzer(private val context: Context) {
 }
 
 internal fun planOverlap(duration: Long, ends: Pair<TrackEdge?, TrackEdge?>?): Long {
-    val fallback = (duration / 20).coerceIn(1400, 4200)
+    val fallback = (duration / 16).coerceIn(5200, 7500)
     val outgoing = ends?.first ?: return fallback
     val incoming = ends.second ?: return fallback
-    if (outgoing.rms > .01 && outgoing.edgeRms < outgoing.rms * .28) return 3000
-    if (outgoing.edgeRms > .08 && incoming.edgeRms > .08) return 1500
+    if (outgoing.rms > .01 && outgoing.edgeRms < outgoing.rms * .28) return 6000
+    if (outgoing.edgeRms > .08 && incoming.edgeRms > .08) return 5200
     val beat = outgoing.beatMs ?: return fallback
     val nextBeat = incoming.beatMs ?: return fallback
     if (kotlin.math.abs(beat - nextBeat) > beat * .08) return fallback
-    return (beat * 4L).coerceIn(1400, 4200)
+    return (beat * 12L).coerceIn(5200, 8500)
 }

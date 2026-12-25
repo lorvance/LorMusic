@@ -16,6 +16,7 @@ internal data class Turn(
     val content: String,
     val regenerable: Boolean = false,
     val images: List<String> = emptyList(),
+    val remoteImages: List<String> = emptyList(),
 )
 internal data class LorraineThread(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(), val savedTitle: String = "") {
     val title: String get() = savedTitle.ifBlank {
@@ -88,6 +89,7 @@ internal class LorraineHistory(private val directory: File) {
             chat.turns.forEach {
                 val obj = JSONObject().put("role", it.role).put("text", it.content).put("regenerate", it.regenerable)
                 if (it.images.isNotEmpty()) obj.put("images", JSONArray(it.images))
+                if (it.remoteImages.isNotEmpty()) obj.put("remoteImages", JSONArray(it.remoteImages))
                 messages.put(obj)
             }
             array.put(JSONObject().put("id", chat.id).put("messages", messages).put("title", chat.title))
@@ -115,7 +117,11 @@ internal class LorraineHistory(private val directory: File) {
                 val imgs = if (imgArr != null) {
                     List(imgArr.length().coerceAtMost(8)) { idx -> imgArr.optString(idx) }.filter { it.isNotBlank() }
                 } else emptyList()
-                Turn(role, content, role == "assistant" && message.optBoolean("regenerate"), imgs)
+                val rImgArr = message.optJSONArray("remoteImages")
+                val rImgs = if (rImgArr != null) {
+                    List(rImgArr.length().coerceAtMost(8)) { idx -> rImgArr.optString(idx) }.filter { it.isNotBlank() }
+                } else emptyList()
+                Turn(role, content, role == "assistant" && message.optBoolean("regenerate"), imgs, rImgs)
             }, chat.optString("title").take(64))
         }.filter { it.turns.isNotEmpty() }.distinctBy { it.id }
     }

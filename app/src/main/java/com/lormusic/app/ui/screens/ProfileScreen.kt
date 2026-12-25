@@ -101,6 +101,7 @@ import dev.chrisbanes.haze.hazeSource
 
 enum class SettingsCategory {
     APPEARANCE,
+    EMOJI_STORE,
     LIQUID_GLASS,
     NAVIGATION,
     MATERIAL_YOU,
@@ -276,7 +277,9 @@ internal fun ProfileScreen(
     }
     var backPreview by remember { mutableFloatStateOf(0f) }
     val handleCategoryBack: () -> Unit = {
-        if (activeCategory == SettingsCategory.LORRAINE && returnToLorraineOnBack) {
+        if (activeCategory == SettingsCategory.EMOJI_STORE) {
+            activeCategory = SettingsCategory.APPEARANCE
+        } else if (activeCategory == SettingsCategory.LORRAINE && returnToLorraineOnBack) {
             activeCategory = null
             onReturnToLorraine()
         } else {
@@ -612,13 +615,36 @@ internal fun ProfileScreen(
                                     leadingContent = { Icon(Icons.Filled.EmojiEmotions, contentDescription = null) },
                                     trailingContent = {
                                         if (emojiBusy) com.lormusic.app.ui.components.IosSpinner()
-                                        else if (customEmoji) TextButton({ com.lormusic.app.ui.theme.EmojiFont.reset() }) {
+                                        else if (customEmoji) TextButton({ com.lormusic.app.ui.theme.EmojiFont.reset(context) }) {
                                             Text(beta190Text("Сбросить", "Reset", "Скинути", "Zurücksetzen", "Resetuj"))
                                         }
                                     },
                                     modifier = Modifier.clickable(enabled = !emojiBusy) {
                                         emojiPicker.launch(arrayOf("font/*", "application/x-font-ttf", "application/octet-stream", "*/*"))
                                     }
+                                )
+                                SettingsDivider()
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                    headlineContent = {
+                                        Text(
+                                            when (appLanguage.contentLanguageCode) {
+                                                "kk" -> "Эмодзи дүкені"
+                                                else -> beta190Text("Магазин эмодзи", "Emoji Store", "Магазин емодзі", "Emoji-Store", "Sklep emoji")
+                                            }
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            when (appLanguage.contentLanguageCode) {
+                                                "kk" -> "Apple, Fluent, Noto, Twemoji және т.б."
+                                                else -> "Apple, Fluent, Noto, OpenMoji, Twemoji"
+                                            }
+                                        )
+                                    },
+                                    leadingContent = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
+                                    trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+                                    modifier = Modifier.clickable { activeCategory = SettingsCategory.EMOJI_STORE }
                                 )
                             }
                             SettingsDivider()
@@ -1046,7 +1072,7 @@ internal fun ProfileScreen(
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                                 headlineContent = { Text("AutoMix") },
-                                supportingContent = { Text(beta190Text("Плавное наложение треков", "Smooth track overlap", "Плавне накладання треків", "Sanftes Überblenden", "Płynne przejścia między utworami")) },
+                                supportingContent = { Text(beta190Text("ИИ-сведение треков на сервере LorMusic", "Server-side AI track mixing", "ШІ-зведення треків на сервері LorMusic", "Serverbasiertes KI-Mixing", "Miksuj utwory z AI na serwerze LorMusic")) },
                                 leadingContent = { Icon(Icons.Filled.GraphicEq, null) },
                                 trailingContent = { Switch(mixEnabled, {
                                     mixEnabled = it
@@ -1440,7 +1466,41 @@ internal fun ProfileScreen(
                             })
                         }
                         Surface(modifier = cardChrome(), shape = systemShape, color = if (glassCards || enableBlur && !pureMaterialYou) Color.Transparent else card) {
-                            Entry(strings.checkForUpdatesTitle, Icons.Filled.Sync, action = onCheckForUpdates)
+                            Column {
+                                Entry(strings.checkForUpdatesTitle, Icons.Filled.Sync, action = onCheckForUpdates)
+                                SettingsDivider()
+                                var updateNotifyEnabled by remember { mutableStateOf(com.lormusic.app.data.AppUpdateNotifier.isEnabled(context)) }
+                                val updateLangCode = appLanguage.code.takeIf { it.isNotBlank() && it != "system" } ?: java.util.Locale.getDefault().language
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    headlineContent = {
+                                        Text(
+                                            when (updateLangCode) {
+                                                "kk" -> "Жаңарту хабарландырулары"
+                                                else -> beta190Text("Уведомления об обновлениях", "Update notifications", "Сповіщення про оновлення", "Update-Benachrichtigungen", "Powiadomienia o aktualizacjach")
+                                            }
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            when (updateLangCode) {
+                                                "kk" -> "Жаңа нұсқа шыққанда хабарлау"
+                                                else -> beta190Text("Сообщать о выходе новых версий", "Notify when a new version is released", "Повідомляти про вихід нових версій", "Bei neuen Versionen benachrichtigen", "Powiadamiaj o nowych wersjach")
+                                            }
+                                        )
+                                    },
+                                    leadingContent = { Icon(Icons.Filled.Notifications, contentDescription = null, tint = tint) },
+                                    trailingContent = {
+                                        Switch(
+                                            checked = updateNotifyEnabled,
+                                            onCheckedChange = {
+                                                updateNotifyEnabled = it
+                                                com.lormusic.app.data.AppUpdateNotifier.setEnabled(context, it)
+                                            }
+                                        )
+                                    }
+                                )
+                            }
                         }
                         Surface(modifier = cardChrome(), shape = systemShape, color = if (glassCards || enableBlur && !pureMaterialYou) Color.Transparent else card) {
                             Column {
@@ -1733,7 +1793,13 @@ internal fun ProfileScreen(
                                 backPreview, screenWidthPx, minOf(screenWidthPx * .22f, 86.dp.toPx())
                             )
                             clipRect(right = (reveal - 20.dp.toPx()).coerceIn(0f, size.width)) { this@drawWithContent.drawContent() }
-                        }) { SettingsCategories() }
+                        }) {
+                            if (activeCategory == SettingsCategory.EMOJI_STORE) {
+                                AppearanceContent(includeIconSelector = !onboardingMode)
+                            } else {
+                                SettingsCategories()
+                            }
+                        }
                     }
                     AnimatedContent(
                         modifier = Modifier.then(if (activeCategory != null) previewOffset else Modifier).background(
@@ -1763,6 +1829,7 @@ internal fun ProfileScreen(
                                 when (category) {
                                     SettingsCategory.LIQUID_GLASS -> LiquidGlassContent()
                                     SettingsCategory.APPEARANCE -> AppearanceContent(includeIconSelector = !onboardingMode)
+                                    SettingsCategory.EMOJI_STORE -> com.lormusic.app.ui.components.EmojiStoreContent(appLanguage.contentLanguageCode)
                                     SettingsCategory.MATERIAL_YOU -> MaterialYouContent()
                                     SettingsCategory.NAVIGATION -> NavigationContent()
                                     SettingsCategory.PLAYBACK -> PlaybackContent()
@@ -1865,6 +1932,10 @@ internal fun ProfileScreen(
             val title = if (activeCategory != null) when (activeCategory) {
                 SettingsCategory.LIQUID_GLASS -> "Liquid Glass"
                 SettingsCategory.APPEARANCE -> strings.settingsCategoryAppearance
+                SettingsCategory.EMOJI_STORE -> when (appLanguage.contentLanguageCode) {
+                    "kk" -> "Эмодзи дүкені"
+                    else -> beta190Text("Магазин эмодзи", "Emoji Store", "Магазин емодзі", "Emoji-Store", "Sklep emoji")
+                }
                 SettingsCategory.MATERIAL_YOU -> strings.betaText("materialDesign")
                 SettingsCategory.NAVIGATION -> strings.settingsCategoryNavigation
                 SettingsCategory.PLAYBACK -> strings.settingsCategoryPlayback
@@ -1891,6 +1962,7 @@ internal fun ProfileScreen(
             } else strings.navSettings
             val categoryIcon = when (activeCategory) {
                 SettingsCategory.APPEARANCE -> Icons.Filled.Palette
+                SettingsCategory.EMOJI_STORE -> Icons.Filled.EmojiEmotions
                 SettingsCategory.LIQUID_GLASS -> Icons.Filled.Layers
                 SettingsCategory.MATERIAL_YOU -> Icons.Filled.ColorLens
                 SettingsCategory.NAVIGATION -> Icons.Filled.Navigation

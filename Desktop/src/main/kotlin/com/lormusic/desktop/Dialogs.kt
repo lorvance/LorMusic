@@ -94,6 +94,10 @@ fun Settings(
         DesktopLorraineSettingsSection()
         SettingsGroup("Обновления") { UpdateSettings(a) }
         SettingsGroup("Плеер") {
+            LaunchedEffect(Unit) { DesktopAutoMix.ensureLoaded() }
+            PreferenceSwitch("AutoMix (серверный ИИ)", DesktopAutoMix.enabled) {
+                DesktopAutoMix.setAutoMixEnabled(it)
+            }
             PreferenceSwitch("Градиент по обложке", a.state.playerGradient) {
                 a.state.playerGradient = it
                 a.changed()

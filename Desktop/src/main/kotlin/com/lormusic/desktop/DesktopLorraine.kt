@@ -96,12 +96,38 @@ private fun loadThumbBitmap(path: String): ImageBitmap? = runCatching {
 
 private val desktopMemoryRegex = Regex("<memory>(.*?)</memory>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val desktopThinkRegex = Regex("<think>.*?</think>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val desktopImageSearchRegex = Regex("<image_search>(.*?)</image_search>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val desktopRemoteCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
-private fun askLorraine(messages: List<Turn>): String {
+private enum class DesktopLorraineStatus {
+    NONE, THINKING, ANALYZING_IMAGE, SEARCHING_WEB,
+    MATCHING_GITHUB_URL, STUDYING_GITHUB_REPO, STUDYING_GITHUB_USER
+}
+
+private fun loadRemoteBitmap(url: String): ImageBitmap? {
+    desktopRemoteCache[url]?.let { return it }
+    return runCatching {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 14000
+            setRequestProperty("User-Agent", "LorMusic-Desktop/$DESKTOP_VERSION")
+        }
+        val bytes = try {
+            if (conn.responseCode in 200..299) conn.inputStream.use { it.readBytes() } else null
+        } finally {
+            conn.disconnect()
+        }
+        bytes?.let { SkiaImage.makeFromEncoded(it).toComposeImageBitmap() }?.also {
+            desktopRemoteCache[url] = it
+        }
+    }.getOrNull()
+}
+
+private fun askLorraine(messages: List<Turn>, webContext: String = ""): Pair<String, String?> {
     DesktopLorraineStore.ensureLoaded()
     val useOwn = DesktopLorraineStore.isUsingOwnKey()
     val endpointStr = if (useOwn) DesktopLorraineStore.provider.endpoint
-        else System.getProperty("lormusic.lorraineEndpoint", "")
+        else resolveLorraineEndpoint()
     require(endpointStr.isNotBlank())
     val endpoint = URI(endpointStr)
     require(endpoint.scheme == "https" && endpoint.userInfo == null)
@@ -115,8 +141,13 @@ private fun askLorraine(messages: List<Turn>): String {
     if (DesktopLorraineStore.memoryEnabled) {
         sysParts += "If the user shares a useful personal fact worth remembering, append <memory>fact</memory> at the end of your reply."
     }
+    if (webContext.isNotBlank()) {
+        sysParts += "Use this live web/GitHub data to answer accurately:\n$webContext"
+    } else {
+        sysParts += "If the user asks to show/find/send pictures or photos, reply briefly and append <image_search>concise English image query</image_search>."
+    }
     val history = JSONArray()
-    if (sysParts.isNotEmpty()) {
+    if (useOwn && sysParts.isNotEmpty()) {
         history.put(JSONObject().put("role", "system").put("content", sysParts.joinToString("\n\n")))
     }
     messages.takeLast(10).forEachIndexed { idx, turn ->
@@ -142,6 +173,9 @@ private fun askLorraine(messages: List<Turn>): String {
         history.put(obj)
     }
     val bodyObj = JSONObject().put("messages", history)
+    if (!useOwn && sysParts.isNotEmpty()) {
+        bodyObj.put("extra_system", sysParts.joinToString("\n\n"))
+    }
     if (useOwn) {
         val model = DesktopLorraineStore.customModel.ifBlank { DesktopLorraineStore.provider.defaultModel }
         bodyObj.put("model", model)
@@ -160,14 +194,16 @@ private fun askLorraine(messages: List<Turn>): String {
     if (DesktopLorraineStore.memoryEnabled) {
         desktopMemoryRegex.findAll(rawReply).forEach { m -> DesktopLorraineStore.addMemory(m.groupValues[1]) }
     }
+    val imgQuery = desktopImageSearchRegex.find(rawReply)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
     val cleaned = rawReply
         .replace(desktopThinkRegex, "")
         .replace(desktopMemoryRegex, "")
+        .replace(desktopImageSearchRegex, "")
         .trim()
     val promptChars = messages.takeLast(10).sumOf { it.content.length }
     val imgCount = messages.lastOrNull()?.images?.size ?: 0
     DesktopLorraineStore.recordTokens(((promptChars + cleaned.length) / 3).coerceAtLeast(120) + imgCount * 750)
-    return cleaned.also { require(it.isNotBlank()) }
+    return cleaned.also { require(it.isNotBlank()) } to imgQuery
 }
 
 internal val LorraineLogo by lazy {
@@ -211,6 +247,8 @@ internal fun DesktopLorraine() {
     var input by remember { mutableStateOf(TextFieldValue()) }
     var pendingImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var busyStatus by remember { mutableStateOf(DesktopLorraineStatus.NONE) }
+    var fullscreenImage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var failed by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val scroll = rememberLazyListState()
@@ -219,13 +257,43 @@ internal fun DesktopLorraine() {
     fun generate(request: List<Turn>) {
         if (busy || request.lastOrNull()?.role != "user") return
         val previous = messages
+        val lastTurn = request.last()
         busy = true
+        busyStatus = if (lastTurn.images.isNotEmpty()) DesktopLorraineStatus.ANALYZING_IMAGE else DesktopLorraineStatus.THINKING
         failed = false
         messages = request
         scope.launch {
             try {
-                val answer = withContext(Dispatchers.IO) { askLorraine(request) }
-                val updated = (request + Turn("assistant", answer.take(6000), regenerable = true)).takeLast(200)
+                var preContext = ""
+                val directTarget = DesktopGitHubSearch.detectGitHubTarget(lastTurn.content)
+                val ghTarget = directTarget ?: if (DesktopGitHubSearch.isGitHubFollowUpQuestion(lastTurn.content)) {
+                    previous.asReversed().firstNotNullOfOrNull { turn ->
+                        DesktopGitHubSearch.detectGitHubTarget(turn.content)
+                    }
+                } else null
+                if (ghTarget != null) {
+                    if (directTarget != null && ghTarget.inferredFromText) {
+                        busyStatus = DesktopLorraineStatus.MATCHING_GITHUB_URL
+                        delay(450)
+                    }
+                    preContext = when (ghTarget) {
+                        is DesktopGitHubSearch.GitHubTarget.Repo -> {
+                            busyStatus = DesktopLorraineStatus.STUDYING_GITHUB_REPO
+                            DesktopGitHubSearch.fetchGitHubRepoContext(ghTarget.owner, ghTarget.repo)
+                        }
+                        is DesktopGitHubSearch.GitHubTarget.User -> {
+                            busyStatus = DesktopLorraineStatus.STUDYING_GITHUB_USER
+                            DesktopGitHubSearch.fetchGitHubUserContext(ghTarget.username)
+                        }
+                    }
+                    busyStatus = DesktopLorraineStatus.THINKING
+                }
+                val (answer, imgQuery) = withContext(Dispatchers.IO) { askLorraine(request, preContext) }
+                val remoteImgs = if (!imgQuery.isNullOrBlank()) {
+                    busyStatus = DesktopLorraineStatus.SEARCHING_WEB
+                    DesktopGitHubSearch.searchImages(imgQuery, limit = 4)
+                } else emptyList()
+                val updated = (request + Turn("assistant", answer.take(6000), regenerable = true, remoteImages = remoteImgs)).takeLast(200)
                 val existing = chats.firstOrNull { it.id == active.id } ?: active
                 val next = listOf(existing.copy(turns = updated)) + chats.filterNot { it.id == active.id }
                 withContext(Dispatchers.IO) { history.save(next) }
@@ -239,6 +307,7 @@ internal fun DesktopLorraine() {
                 if (request.size >= previous.size && input.text.isEmpty()) input = TextFieldValue(request.last().content, TextRange(request.last().content.length))
             } finally {
                 busy = false
+                busyStatus = DesktopLorraineStatus.NONE
             }
         }
     }
@@ -395,7 +464,10 @@ internal fun DesktopLorraine() {
                                                                         bmp,
                                                                         contentDescription = null,
                                                                         contentScale = ContentScale.Crop,
-                                                                        modifier = Modifier.size(112.dp).clip(RoundedCornerShape(14.dp)),
+                                                                        modifier = Modifier
+                                                                            .size(112.dp)
+                                                                            .clip(RoundedCornerShape(14.dp))
+                                                                            .clickable { fullscreenImage = imgPath to false },
                                                                     )
                                                                 }
                                                             }
@@ -415,6 +487,29 @@ internal fun DesktopLorraine() {
                                             save = { language, code ->
                                                 runCatching { saveCode(language, code, replaceLabel) }.onFailure { failed = true }
                                             })
+                                        if (message.remoteImages.isNotEmpty()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                items(message.remoteImages) { imgUrl ->
+                                                    val bmp by produceState<ImageBitmap?>(desktopRemoteCache[imgUrl], imgUrl) {
+                                                        if (value == null) {
+                                                            value = withContext(Dispatchers.IO) { loadRemoteBitmap(imgUrl) }
+                                                        }
+                                                    }
+                                                    if (bmp != null) {
+                                                        Image(
+                                                            bmp!!,
+                                                            contentDescription = null,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size(width = 168.dp, height = 136.dp)
+                                                                .clip(RoundedCornerShape(14.dp))
+                                                                .clickable { fullscreenImage = imgUrl to true }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Row {
                                             IconButton({ clipboard.setText(AnnotatedString(message.content)) }) {
                                                 Icon(Icons.Rounded.ContentCopy, copyLabel)
@@ -426,6 +521,74 @@ internal fun DesktopLorraine() {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                        if (busy && busyStatus != DesktopLorraineStatus.NONE) {
+                            item(key = "desktop_lorraine_status") {
+                                val statusLabel = when (busyStatus) {
+                                    DesktopLorraineStatus.ANALYZING_IMAGE -> t("Изучаю изображение")
+                                    DesktopLorraineStatus.SEARCHING_WEB -> t("Ищу в интернете")
+                                    DesktopLorraineStatus.MATCHING_GITHUB_URL -> t("Сопоставляю ссылку на репозиторий")
+                                    DesktopLorraineStatus.STUDYING_GITHUB_REPO -> t("Изучаю проект на GitHub")
+                                    DesktopLorraineStatus.STUDYING_GITHUB_USER -> t("Изучаю пользователя GitHub")
+                                    else -> t("Думаю")
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Text(
+                                        text = statusLabel,
+                                        color = colors.onSurfaceVariant,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    fullscreenImage?.let { (imgSrc, isRemote) ->
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = { fullscreenImage = null },
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.92f))
+                                    .clickable { fullscreenImage = null },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val fullBmp by produceState<ImageBitmap?>(
+                                    if (isRemote) desktopRemoteCache[imgSrc] else null,
+                                    imgSrc,
+                                    isRemote
+                                ) {
+                                    if (value == null) {
+                                        value = withContext(Dispatchers.IO) {
+                                            if (isRemote) loadRemoteBitmap(imgSrc) else loadThumbBitmap(imgSrc)
+                                        }
+                                    }
+                                }
+                                fullBmp?.let { bitmap ->
+                                    Image(
+                                        bitmap = bitmap,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize().padding(28.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { fullscreenImage = null },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(18.dp)
+                                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White)
                                 }
                             }
                         }

@@ -47,6 +47,11 @@ class Player(val state: SavedState, val scope: CoroutineScope, val notify: (Stri
 
     private var resolve: Job? = null
     private var sleep: Job? = null
+    private var autoMixJob: Job? = null
+    private var autoMixPair: Pair<String, String>? = null
+    private var autoMixPlan: DesktopServerMixPlan? = null
+    private var autoMixTransitioning = false
+    private var pendingCueMs: Long = 0L
 
     private var closed = false
 
@@ -90,6 +95,22 @@ class Player(val state: SavedState, val scope: CoroutineScope, val notify: (Stri
                                 playing = true
                                 loading = false
                                 error = null
+                                val cue = pendingCueMs
+                                if (cue > 0L) {
+                                    pendingCueMs = 0L
+                                    mediaPlayer.controls().setTime(cue)
+                                    // Smooth fade-in after AutoMix handoff
+                                    scope.launch {
+                                        val steps = 16
+                                        for (step in 1..steps) {
+                                            val frac = step.toDouble() / steps
+                                            val smooth = frac * frac * (3.0 - 2.0 * frac)
+                                            native?.audio()?.setVolume((volume * smooth).toInt().coerceIn(0, volume))
+                                            delay(80)
+                                        }
+                                        native?.audio()?.setVolume(volume)
+                                    }
+                                }
                             }
                         }
 
@@ -102,7 +123,10 @@ class Player(val state: SavedState, val scope: CoroutineScope, val notify: (Stri
                         }
 
                         override fun timeChanged(mediaPlayer: MediaPlayer, newTime: Long) {
-                            ui { position = newTime }
+                            ui {
+                                position = newTime
+                                handleAutoMixTick(newTime)
+                            }
                         }
 
                         override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) {
@@ -151,6 +175,11 @@ class Player(val state: SavedState, val scope: CoroutineScope, val notify: (Stri
         }
         queue = if (list.any { it.id == s.id }) list.toList() else list + s
         resolve?.cancel()
+        autoMixJob?.cancel()
+        autoMixPair = null
+        autoMixPlan = null
+        autoMixTransitioning = false
+        native?.audio()?.setVolume(if (pendingCueMs > 0L) 0 else volume)
         song = s
         duration = s.durationMs
         position = 0
@@ -317,11 +346,61 @@ class Player(val state: SavedState, val scope: CoroutineScope, val notify: (Stri
         Library.save(state)
     }
 
+    private fun handleAutoMixTick(newTime: Long) {
+        DesktopAutoMix.ensureLoaded()
+        if (!DesktopAutoMix.enabled || !playing || repeat == RepeatMode.ONE || duration < 15_000L || queue.size < 2) return
+        val current = song ?: return
+        val idx = queue.indexOfFirst { it.id == current.id }
+        if (idx < 0) return
+        val nextSong = queue.getOrNull(idx + 1) ?: return
+        val remaining = duration - newTime
+
+        // Pre-fetch server AutoMix plan 28s before track end
+        if (remaining in 4000L..28_000L && autoMixPair != (current.uri to nextSong.uri)) {
+            autoMixPair = current.uri to nextSong.uri
+            autoMixJob?.cancel()
+            autoMixJob = scope.launch {
+                val outFile = current.uri.removePrefix("file://")
+                val inFile = nextSong.uri.removePrefix("file://")
+                if (!outFile.startsWith("http") && !inFile.startsWith("http")) {
+                    autoMixPlan = DesktopAutoMix.requestPlan(outFile, inFile, duration, nextSong.durationMs)
+                }
+            }
+        }
+
+        val plan = autoMixPlan
+        val effectiveRemaining = remaining - (plan?.tailTrimMs ?: 0L)
+        val fadeWindow = ((plan?.overlapMs ?: 5500L) / 2L).coerceIn(2400L, 4500L)
+        if (!autoMixTransitioning && effectiveRemaining in 1L..fadeWindow) {
+            autoMixTransitioning = true
+            val cue = (plan?.cueMs ?: 0L).coerceAtLeast(1L)
+            scope.launch {
+                val steps = 16
+                val stepMs = (fadeWindow / steps).coerceAtLeast(60L)
+                for (step in 1..steps) {
+                    if (!playing || song?.id != current.id) {
+                        native?.audio()?.setVolume(volume)
+                        return@launch
+                    }
+                    val frac = step.toDouble() / steps
+                    val smooth = frac * frac * (3.0 - 2.0 * frac)
+                    native?.audio()?.setVolume((volume * (1.0 - smooth)).toInt().coerceIn(0, volume))
+                    delay(stepMs)
+                }
+                if (playing && song?.id == current.id) {
+                    pendingCueMs = cue
+                    next(true)
+                }
+            }
+        }
+    }
+
     fun close() {
         if (closed) return
         closed = true
         resolve?.cancel()
         sleep?.cancel()
+        autoMixJob?.cancel()
         save()
         native?.release()
         native = null

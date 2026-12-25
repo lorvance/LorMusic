@@ -114,28 +114,43 @@ fun <T> ModernGlassNavigation(
             },
             backdrop = backdrop,
             tabsCount = if (joinSearch) items.size + 1 else items.size,
-            modifier = Modifier.weight(1f).height(64.dp),
+            modifier = Modifier
+                .weight(1f)
+                .height(64.dp)
+                .dockSharedElement("tabGroup", zIndexInOverlay = 1f),
         ) {
             items.forEach { item ->
                 val isItemSelected = item == selected && !(joinSearch && searchActive)
                 LiquidBottomTab(
                     onClick = { latest(item) },
                     modifier =
-                        Modifier.semantics {
-                            this.selected = isItemSelected
-                            contentDescription = label(item)
-                        },
+                        Modifier
+                            .dockSkipLookahead()
+                            .semantics {
+                                this.selected = isItemSelected
+                                contentDescription = label(item)
+                            },
                 ) {
-                    Icon(
-                        icon(item),
-                        label(item),
-                        Modifier.size(25.dp),
-                        tint =
-                            if (isItemSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Box(
+                        modifier = if (isItemSelected) {
+                            Modifier.dockSharedElement("activeTabIcon", zIndexInOverlay = 1f)
+                        } else {
+                            Modifier.dockAnimateEnterExitTab()
+                        }
+                    ) {
+                        Icon(
+                            icon(item),
+                            label(item),
+                            Modifier.size(25.dp),
+                            tint =
+                                if (isItemSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (showLabels)
-                        Text(label(item), fontSize = 10.sp, maxLines = 1)
+                        Box(Modifier.dockAnimateEnterExitTab()) {
+                            Text(label(item), fontSize = 10.sp, maxLines = 1)
+                        }
                 }
             }
             if (joinSearch) {
@@ -143,31 +158,40 @@ fun <T> ModernGlassNavigation(
                 LiquidBottomTab(
                     onClick = { latestSearch() },
                     modifier =
-                        Modifier.semantics {
-                            this.selected = searchActive
-                            contentDescription = searchLabel
-                        },
+                        Modifier
+                            .dockSkipLookahead()
+                            .semantics {
+                                this.selected = searchActive
+                                contentDescription = searchLabel
+                            },
                 ) {
-                    Icon(
-                        Icons.Default.Search,
-                        searchLabel,
-                        Modifier.size(25.dp),
-                        tint =
-                            if (searchActive) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Box(Modifier.dockAnimateEnterExitTab()) {
+                        Icon(
+                            Icons.Default.Search,
+                            searchLabel,
+                            Modifier.size(25.dp),
+                            tint =
+                                if (searchActive) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (showLabels)
-                        Text(searchLabel, fontSize = 10.sp, maxLines = 1)
+                        Box(Modifier.dockAnimateEnterExitTab()) {
+                            Text(searchLabel, fontSize = 10.sp, maxLines = 1)
+                        }
                 }
             }
         }
         if (showSearch && !joinSearch)
             LiquidSurface(
                 modifier =
-                    Modifier.size(64.dp).semantics {
-                        contentDescription = "Search"
-                        this.selected = searchActive
-                    },
+                    Modifier
+                        .size(64.dp)
+                        .dockSharedElement("standaloneTab", zIndexInOverlay = 1f)
+                        .semantics {
+                            contentDescription = "Search"
+                            this.selected = searchActive
+                        },
                 style = headerGlassStyle().copy(surface = MaterialTheme.colorScheme.surface.let { it.copy(alpha = if (it.luminance() > .5f) .42f else .09f) }),
                 shape = CircleShape,
                 contentPadding = PaddingValues(0.dp),

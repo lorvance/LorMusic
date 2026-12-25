@@ -33,10 +33,17 @@ object EmojiFont {
     var file by mutableStateOf<File?>(null)
         private set
 
+    var activeId by mutableStateOf<String?>(null)
+        private set
+
     private fun folder(context: Context) = File(context.filesDir, "emoji")
+    private fun prefs(context: Context) = context.getSharedPreferences("emoji_font_prefs", Context.MODE_PRIVATE)
 
     fun load(context: Context) {
-        if (supported) file = folder(context).listFiles()?.filter { it.extension == "ttf" }?.maxByOrNull { it.name }
+        if (supported) {
+            file = folder(context).listFiles()?.filter { it.extension == "ttf" }?.maxByOrNull { it.name }
+            activeId = if (file != null) prefs(context).getString("active_id", null) else null
+        }
     }
 
     /** Copies the font into the app. False when the file is not a font with color emoji. */
@@ -72,13 +79,55 @@ object EmojiFont {
         } ?: return false
         val old = file
         file = next
+        activeId = null
+        prefs(context).edit().remove("active_id").apply()
         old?.delete()
         return true
     }
 
-    fun reset() {
+    /** Installs a downloaded local .ttf file from the Emoji Store. */
+    suspend fun installFile(context: Context, source: File, storeId: String? = null): Boolean {
+        if (!supported || !source.isFile) return false
+        val next = withContext(Dispatchers.IO) {
+            val folder = folder(context).apply { mkdirs() }
+            val part = File(folder, "store.part")
+            try {
+                source.inputStream().use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(1 shl 16)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > LIMIT) throw IOException("The font is too large")
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+                if (!hasColorGlyphs(part) || !draws(part)) return@withContext null
+                File(folder, "${System.currentTimeMillis()}.ttf").takeIf(part::renameTo)
+            } catch (_: IOException) {
+                null
+            } finally {
+                part.delete()
+            }
+        } ?: return false
+        val old = file
+        file = next
+        activeId = storeId
+        prefs(context).edit().apply {
+            if (storeId != null) putString("active_id", storeId) else remove("active_id")
+        }.apply()
+        old?.delete()
+        return true
+    }
+
+    fun reset(context: Context? = null) {
         val old = file
         file = null
+        activeId = null
+        context?.let { prefs(it).edit().remove("active_id").apply() }
         old?.delete()
     }
 

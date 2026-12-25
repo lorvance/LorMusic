@@ -77,6 +77,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.lormusic.app.data.AppUpdateNotifier.schedule(this)
+        if (intent?.getBooleanExtra(com.lormusic.app.data.AppUpdateNotifier.EXTRA_OPEN_UPDATE, false) == true) {
+            playerViewModel.checkForUpdates(silent = false)
+        }
         setContent {
             val themeMode by playerViewModel.themeMode
             val accentColor by playerViewModel.accentColor
@@ -96,6 +100,14 @@ class MainActivity : ComponentActivity() {
                     LorMusicMainContent(playerViewModel)
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(com.lormusic.app.data.AppUpdateNotifier.EXTRA_OPEN_UPDATE, false)) {
+            playerViewModel.checkForUpdates(silent = false)
         }
     }
 }
@@ -209,27 +221,13 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
     val isYtMusicMode by playerViewModel.isYtMusicMode
     val isSoundCloudMode by playerViewModel.isSoundCloudMode
     val betaAutoHideNavBar by playerViewModel.betaAutoHideNavBar
-    var isNavBarHidden by remember { mutableStateOf(false) }
-
-    val hideDistance = with(bottomDensity) { 50.dp.toPx() }
-    val showDistance = with(bottomDensity) { 50.dp.toPx() }
-    val navBarNestedScrollConnection = remember(betaAutoHideNavBar, hideDistance, showDistance, selectedTab, isYtMusicMode, isSoundCloudMode, settingsCategoryOpen, playerViewModel.selectedArtistProfile.value) {
-        object : NestedScrollConnection {
-            private var distance = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (betaAutoHideNavBar && source == NestedScrollSource.UserInput) {
-                    val delta = if (available.y > 0) consumed.y + available.y else consumed.y
-                    if ((delta > 0 && distance < 0) || (delta < 0 && distance > 0)) distance = 0f
-                    distance += delta
-                    if (distance < -hideDistance) { isNavBarHidden = true; distance = 0f }
-                    else if (distance > showDistance) { isNavBarHidden = false; distance = 0f }
-                }
-                return Offset.Zero
-            }
-        }
-    }
+    val navBarNestedScrollConnection = rememberFloatingDockScrollConnection(
+        enabled = betaAutoHideNavBar,
+        scrollThreshold = 50.dp
+    )
+    val isNavBarHidden = navBarNestedScrollConnection.isInline
     LaunchedEffect(betaAutoHideNavBar, selectedTab, isYtMusicMode, isSoundCloudMode, settingsCategoryOpen, playerViewModel.selectedArtistProfile.value) {
-        isNavBarHidden = false
+        navBarNestedScrollConnection.expand()
     }
     val activeYtTab by playerViewModel.activeYtTab
     val activeScTab by playerViewModel.activeScTab
@@ -888,8 +886,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                 }
                             }
                         }
-                        // Collapse motion adapted from BitChord's FloatingTabBar, based on
-                        // Elyes Mansour's Apache-2.0 compose-floating-tab-bar.
+                        // 1:1 collapse motion ported from BitChord's FloatingTabBar.
                         SharedTransitionLayout(Modifier.fillMaxWidth()) {
                             AnimatedContent(
                                 targetState = compactDock,
@@ -897,153 +894,203 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                 contentAlignment = Alignment.BottomCenter,
                                 label = "floatingTabBar"
                             ) { inline ->
-                                val visibility = this
-                                @Composable
-                                fun Modifier.dockBounds(key: String): Modifier =
-                                    sharedBounds(rememberSharedContentState(key), visibility)
-                                if (inline) {
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        val circle = androidx.compose.foundation.shape.CircleShape
-                                        IconButton(onClick = {
-                                            isNavBarHidden = false
-                                            when {
-                                                isYtMusicMode && activeYtTab == YtMusicTab.SEARCH -> playerViewModel.selectYtTab(YtMusicTab.HOME)
-                                                isSoundCloudMode && activeScTab == ScTab.SEARCH -> playerViewModel.selectScTab(ScTab.HOME)
-                                                !isYtMusicMode && !isSoundCloudMode && isBottomLocalSearchActive -> isBottomLocalSearchActive = false
-                                            }
-                                        },
-                                            modifier = Modifier.size(48.dp).dockBounds("tabs").liquidGlassBubble(circle, hazeState, effectiveEnableBlur, effectiveUseLiquidGlass)) {
-                                            val icon = when {
-                                                isYtMusicMode -> if (activeYtTab == YtMusicTab.SEARCH) Icons.Filled.Home else activeYtTab.filled
-                                                isSoundCloudMode -> if (activeScTab == ScTab.SEARCH) Icons.Filled.Home else activeScTab.filled
-                                                isBottomLocalSearchActive -> Icons.Filled.Home
-                                                else -> selectedTab.filled
-                                            }
-                                            Icon(icon, if (icon == Icons.Filled.Home) YtMusicTab.HOME.getDisplayName(currentStrings)
-                                                else currentStrings.actions, tint = MaterialTheme.colorScheme.onSurface)
-                                        }
-                                        Row(Modifier.weight(1f).height(48.dp).dockBounds("accessory").miniPlayerBar().liquidGlassBubble(
-                                            RoundedCornerShape(24.dp), hazeState, effectiveEnableBlur, effectiveUseLiquidGlass
-                                        ).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            currentSong?.let { song ->
-                                                SongArtwork(song.coverColorSeed, Modifier.size(34.dp).miniPlayerCover(), song.albumArtUri,
-                                                    song.uri, cornerRadius = 7.dp)
-                                                TextButton(onClick = { showNowPlaying = true }, modifier = Modifier.weight(1f),
-                                                    contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                                    Column(Modifier.fillMaxWidth()) {
-                                                        Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                                                        Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                CompositionLocalProvider(
+                                    LocalDockSharedScope provides this@SharedTransitionLayout,
+                                    LocalDockVisibilityScope provides this@AnimatedContent
+                                ) {
+                                    if (inline) {
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 18.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val circle = androidx.compose.foundation.shape.CircleShape
+                                            IconButton(
+                                                onClick = {
+                                                    navBarNestedScrollConnection.expand()
+                                                    when {
+                                                        isYtMusicMode && activeYtTab == YtMusicTab.SEARCH -> playerViewModel.selectYtTab(YtMusicTab.HOME)
+                                                        isSoundCloudMode && activeScTab == ScTab.SEARCH -> playerViewModel.selectScTab(ScTab.HOME)
+                                                        !isYtMusicMode && !isSoundCloudMode && isBottomLocalSearchActive -> isBottomLocalSearchActive = false
                                                     }
+                                                },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .dockSharedElement("tabGroup", zIndexInOverlay = 1f)
+                                                    .liquidGlassBubble(circle, hazeState, effectiveEnableBlur, effectiveUseLiquidGlass)
+                                            ) {
+                                                val icon = when {
+                                                    isYtMusicMode -> if (activeYtTab == YtMusicTab.SEARCH) Icons.Filled.Home else activeYtTab.filled
+                                                    isSoundCloudMode -> if (activeScTab == ScTab.SEARCH) Icons.Filled.Home else activeScTab.filled
+                                                    isBottomLocalSearchActive -> Icons.Filled.Home
+                                                    else -> selectedTab.filled
                                                 }
-                                                IconButton(playerViewModel::togglePlayPause, Modifier.size(40.dp)) {
-                                                    Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null,
-                                                        tint = MaterialTheme.colorScheme.onSurface)
-                                                }
-
-                                            }
-                                        }
-                                        IconButton(onClick = {
-                                            isNavBarHidden = false
-                                            when {
-                                                isYtMusicMode -> playerViewModel.selectYtTab(YtMusicTab.SEARCH)
-                                                isSoundCloudMode -> playerViewModel.selectScTab(ScTab.SEARCH)
-                                                else -> {
-                                                    selectedTab = LorTab.LIBRARY
-                                                    isBottomLocalSearchActive = true
+                                                Box(Modifier.dockSharedElement("activeTabIcon", zIndexInOverlay = 1f)) {
+                                                    Icon(
+                                                        icon,
+                                                        if (icon == Icons.Filled.Home) YtMusicTab.HOME.getDisplayName(currentStrings)
+                                                        else currentStrings.actions,
+                                                        tint = MaterialTheme.colorScheme.onSurface
+                                                    )
                                                 }
                                             }
-                                        }, modifier = Modifier.size(48.dp).liquidGlassBubble(circle, hazeState, effectiveEnableBlur, effectiveUseLiquidGlass)) {
-                                            Icon(Icons.Filled.Search, currentStrings.searchTitle, tint = MaterialTheme.colorScheme.onSurface)
-                                        }
-                                    }
-                                } else {
-                                    Column {
-                                        AnimatedVisibility(
-                                            visible = currentSong != null,
-                                            enter = fadeIn(tween(220)) + slideInVertically { it / 2 },
-                                            exit = fadeOut(tween(180)) + slideOutVertically { it / 2 }
-                                        ) {
-                                            currentSong?.let { song ->
-                                                val effectiveDur = (if (durationMs > 0) durationMs else song.durationMs).coerceAtLeast(1L)
-                                                Box(Modifier.fillMaxWidth().dockBounds("accessory")) { MiniPlayer(
-                                                    song = song,
-                                                    isPlaying = isPlaying,
-                                                    isFavorite = playerViewModel.isFavorite(song.id),
-                                                    progress = (positionMs.toFloat() / effectiveDur.toFloat()).coerceIn(0f, 1f),
-                                                    hazeState = hazeState,
-                                                    enableBlur = effectiveEnableBlur,
-                                                    useLiquidGlass = effectiveUseLiquidGlass,
-                                                    enableSwipe = enablePlayerSwipe,
-                                                    onTogglePlay = playerViewModel::togglePlayPause,
-                                                    onPrevious = playerViewModel::skipPrevious,
-                                                    onNext = playerViewModel::skipNext,
-                                                    onToggleFavorite = { playerViewModel.toggleFavorite(song) },
-                                                    onOpen = { showNowPlaying = true }
-                                                ) }
-                                            }
-                                        }
-
-                                        AnimatedVisibility(
-                                            visible = dockAvailable,
-                                            modifier = Modifier.dockBounds("tabs"),
-                                            enter = expandVertically(tween(360, easing = FastOutSlowInEasing), expandFrom = Alignment.Top, clip = false) +
-                                                slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(260)),
-                                            exit = shrinkVertically(tween(360, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top, clip = false) +
-                                                slideOutVertically(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(240))
-                                        ) {
-                                            if (isYtMusicMode) {
-                                                YtMusicBottomNavBar(
-                                                    tabOrder = playerViewModel.ytNavTabOrder.value,
-                                                    useExpressive = playerViewModel.expressiveNavigation.value,
-                                                    selected = activeYtTab,
-                                                    onSelect = { tab ->
-                                                        playerViewModel.selectYtTab(tab)
-                                                    },
-                                                    hazeState = hazeState,
-                                                    enableBlur = effectiveEnableBlur,
-                                                    useLiquidGlass = effectiveUseLiquidGlass,
-                                                    showBottomSearchButton = true,
-                                                    showLabels = playerViewModel.showNavBarLabels.value
-                                                )
-                                            } else if (isSoundCloudMode) {
-                                                ScMusicBottomNavBar(
-                                                    tabOrder = playerViewModel.scNavTabOrder.value,
-                                                    useExpressive = playerViewModel.expressiveNavigation.value,
-                                                    selected = activeScTab,
-                                                    onSelect = { tab: com.lormusic.app.ui.components.ScTab ->
-                                                        playerViewModel.selectScTab(tab)
-                                                    },
-                                                    hazeState = hazeState,
-                                                    enableBlur = effectiveEnableBlur,
-                                                    useLiquidGlass = effectiveUseLiquidGlass,
-                                                    showBottomSearchButton = true,
-                                                    showLabels = playerViewModel.showNavBarLabels.value
-                                                )
-                                            } else {
-                                                LorBottomNavBar(
-                                                    useExpressive = playerViewModel.expressiveNavigation.value,
-                                                    tabOrder = playerViewModel.navTabOrder.value,
-                                                    selected = selectedTab,
-                                                    onSelect = { tab ->
-                                                        selectedTab = tab
-                                                    },
-                                                    hazeState = hazeState,
-                                                    enableBlur = effectiveEnableBlur,
-                                                    useLiquidGlass = effectiveUseLiquidGlass,
-                                                    showBottomSearchButton = true,
-                                                    showLabels = playerViewModel.showNavBarLabels.value,
-                                                    isLocalSearchActive = isBottomLocalSearchActive && selectedTab == LorTab.LIBRARY,
-                                                    onToggleLocalSearch = {
-                                                        if (selectedTab != LorTab.LIBRARY) {
-                                                            selectedTab = LorTab.LIBRARY
-                                                            isBottomLocalSearchActive = true
-                                                        } else {
-                                                            isBottomLocalSearchActive = !isBottomLocalSearchActive
+                                            if (currentSong != null) {
+                                                Row(
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .dockSharedElement("accessory")
+                                                        .miniPlayerBar()
+                                                        .liquidGlassBubble(
+                                                            RoundedCornerShape(24.dp), hazeState, effectiveEnableBlur, effectiveUseLiquidGlass
+                                                        )
+                                                        .padding(start = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    currentSong?.let { song ->
+                                                        SongArtwork(
+                                                            song.coverColorSeed,
+                                                            Modifier.size(34.dp).miniPlayerCover(),
+                                                            song.albumArtUri,
+                                                            song.uri,
+                                                            cornerRadius = 7.dp
+                                                        )
+                                                        TextButton(
+                                                            onClick = { showNowPlaying = true },
+                                                            modifier = Modifier.weight(1f),
+                                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                                        ) {
+                                                            Column(Modifier.fillMaxWidth()) {
+                                                                Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                                                                Text(
+                                                                    song.artist,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    style = MaterialTheme.typography.labelSmall
+                                                                )
+                                                            }
+                                                        }
+                                                        IconButton(playerViewModel::togglePlayPause, Modifier.size(40.dp)) {
+                                                            Icon(
+                                                                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                                null,
+                                                                tint = MaterialTheme.colorScheme.onSurface
+                                                            )
                                                         }
                                                     }
-                                                )
+                                                }
+                                            } else {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    navBarNestedScrollConnection.expand()
+                                                    when {
+                                                        isYtMusicMode -> playerViewModel.selectYtTab(YtMusicTab.SEARCH)
+                                                        isSoundCloudMode -> playerViewModel.selectScTab(ScTab.SEARCH)
+                                                        else -> {
+                                                            selectedTab = LorTab.LIBRARY
+                                                            isBottomLocalSearchActive = true
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .dockSharedElement("standaloneTab", zIndexInOverlay = 1f)
+                                                    .liquidGlassBubble(circle, hazeState, effectiveEnableBlur, effectiveUseLiquidGlass)
+                                            ) {
+                                                Icon(Icons.Filled.Search, currentStrings.searchTitle, tint = MaterialTheme.colorScheme.onSurface)
+                                            }
+                                        }
+                                    } else {
+                                        Column {
+                                            AnimatedVisibility(
+                                                visible = currentSong != null,
+                                                enter = fadeIn(tween(220)) + slideInVertically { it / 2 },
+                                                exit = fadeOut(tween(180)) + slideOutVertically { it / 2 }
+                                            ) {
+                                                currentSong?.let { song ->
+                                                    val effectiveDur = (if (durationMs > 0) durationMs else song.durationMs).coerceAtLeast(1L)
+                                                    Box(Modifier.fillMaxWidth().dockSharedElement("accessory")) { MiniPlayer(
+                                                        song = song,
+                                                        isPlaying = isPlaying,
+                                                        isFavorite = playerViewModel.isFavorite(song.id),
+                                                        progress = (positionMs.toFloat() / effectiveDur.toFloat()).coerceIn(0f, 1f),
+                                                        hazeState = hazeState,
+                                                        enableBlur = effectiveEnableBlur,
+                                                        useLiquidGlass = effectiveUseLiquidGlass,
+                                                        enableSwipe = enablePlayerSwipe,
+                                                        onTogglePlay = playerViewModel::togglePlayPause,
+                                                        onPrevious = playerViewModel::skipPrevious,
+                                                        onNext = playerViewModel::skipNext,
+                                                        onToggleFavorite = { playerViewModel.toggleFavorite(song) },
+                                                        onOpen = { showNowPlaying = true }
+                                                    ) }
+                                                }
+                                            }
+
+                                            AnimatedVisibility(
+                                                visible = dockAvailable,
+                                                enter = expandVertically(tween(360, easing = FastOutSlowInEasing), expandFrom = Alignment.Top, clip = false) +
+                                                    slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(260)),
+                                                exit = shrinkVertically(tween(360, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top, clip = false) +
+                                                    slideOutVertically(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(240))
+                                            ) {
+                                                if (isYtMusicMode) {
+                                                    YtMusicBottomNavBar(
+                                                        tabOrder = playerViewModel.ytNavTabOrder.value,
+                                                        useExpressive = playerViewModel.expressiveNavigation.value,
+                                                        selected = activeYtTab,
+                                                        onSelect = { tab ->
+                                                            playerViewModel.selectYtTab(tab)
+                                                        },
+                                                        hazeState = hazeState,
+                                                        enableBlur = effectiveEnableBlur,
+                                                        useLiquidGlass = effectiveUseLiquidGlass,
+                                                        showBottomSearchButton = true,
+                                                        showLabels = playerViewModel.showNavBarLabels.value
+                                                    )
+                                                } else if (isSoundCloudMode) {
+                                                    ScMusicBottomNavBar(
+                                                        tabOrder = playerViewModel.scNavTabOrder.value,
+                                                        useExpressive = playerViewModel.expressiveNavigation.value,
+                                                        selected = activeScTab,
+                                                        onSelect = { tab: com.lormusic.app.ui.components.ScTab ->
+                                                            playerViewModel.selectScTab(tab)
+                                                        },
+                                                        hazeState = hazeState,
+                                                        enableBlur = effectiveEnableBlur,
+                                                        useLiquidGlass = effectiveUseLiquidGlass,
+                                                        showBottomSearchButton = true,
+                                                        showLabels = playerViewModel.showNavBarLabels.value
+                                                    )
+                                                } else {
+                                                    LorBottomNavBar(
+                                                        useExpressive = playerViewModel.expressiveNavigation.value,
+                                                        tabOrder = playerViewModel.navTabOrder.value,
+                                                        selected = selectedTab,
+                                                        onSelect = { tab ->
+                                                            selectedTab = tab
+                                                        },
+                                                        hazeState = hazeState,
+                                                        enableBlur = effectiveEnableBlur,
+                                                        useLiquidGlass = effectiveUseLiquidGlass,
+                                                        showBottomSearchButton = true,
+                                                        showLabels = playerViewModel.showNavBarLabels.value,
+                                                        isLocalSearchActive = isBottomLocalSearchActive && selectedTab == LorTab.LIBRARY,
+                                                        onToggleLocalSearch = {
+                                                            if (selectedTab != LorTab.LIBRARY) {
+                                                                selectedTab = LorTab.LIBRARY
+                                                                isBottomLocalSearchActive = true
+                                                            } else {
+                                                                isBottomLocalSearchActive = !isBottomLocalSearchActive
+                                                            }
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }

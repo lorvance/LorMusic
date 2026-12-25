@@ -710,7 +710,7 @@ class PreferencesRepository(context: Context) {
     }
 
     fun getBetaAutoHideNavBar(): Boolean {
-        return prefs.getBoolean(KEY_BETA_AUTO_HIDE_NAVBAR, false)
+        return prefs.getBoolean(KEY_BETA_AUTO_HIDE_NAVBAR, true)
     }
 
     fun saveBetaAutoHideNavBar(enabled: Boolean) {

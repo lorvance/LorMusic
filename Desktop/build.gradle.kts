@@ -16,14 +16,33 @@ dependencies {
  implementation("uk.co.caprica:vlcj:4.8.3")
  implementation("net.jthink:jaudiotagger:3.0.1")
 }
+val lorraineEndpoint = providers.gradleProperty("lorraineEndpoint").orNull.orEmpty()
+val generatedResourcesDir = layout.buildDirectory.dir("generated/lormusic")
+val generateEndpointConfig by tasks.registering {
+ val outDir = generatedResourcesDir
+ val ep = lorraineEndpoint
+ inputs.property("lorraineEndpoint", ep)
+ outputs.dir(outDir)
+ doLast {
+  val dir = outDir.get().asFile
+  dir.mkdirs()
+  dir.resolve("lormusic-endpoint.properties").writeText("endpoint=$ep\n")
+ }
+}
+sourceSets["main"].resources.srcDir(generatedResourcesDir)
+tasks.named("processResources") { dependsOn(generateEndpointConfig) }
+
 compose.desktop {
  application {
   mainClass = "com.lormusic.desktop.MainKt"
   jvmArgs += listOf("-Dfile.encoding=UTF-8")
+  if (lorraineEndpoint.isNotBlank()) {
+   jvmArgs += listOf("-Dlormusic.lorraineEndpoint=$lorraineEndpoint")
+  }
   nativeDistributions {
    targetFormats(TargetFormat.Deb)
    packageName = "lormusic"
-   packageVersion = "1.9.2"
+   packageVersion = "1.9.3"
    description = "LorMusic — Material 3 Expressive music player"
    vendor = "LorMusic"
    modules("java.sql", "java.net.http", "jdk.unsupported", "java.naming", "java.management", "jdk.charsets", "jdk.zipfs", "java.prefs", "java.security.jgss", "java.rmi")

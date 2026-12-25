@@ -35,9 +35,11 @@ internal class AutoMixEngine(private val context: Context, private val primary: 
     }
     private val analysisScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val analyzer = TrackAnalyzer(context)
+    private val serverClient = ServerAutoMixClient(context)
     private var analysis: Job? = null
     private var analyzedPair: Pair<android.net.Uri, android.net.Uri>? = null
     private var edges: Pair<TrackEdge?, TrackEdge?>? = null
+    private var serverPlan: ServerMixPlan? = null
     private var transitionAttempted = false
     private var incoming: ExoPlayer? = null
     private var index = C.INDEX_UNSET
@@ -94,15 +96,23 @@ internal class AutoMixEngine(private val context: Context, private val primary: 
         val remaining = duration - primary.currentPosition
         val currentUri = primary.currentMediaItem?.localConfiguration?.uri
         val nextUri = primary.getMediaItemAt(next).localConfiguration?.uri
-        if (remaining in 0..22_000 && currentUri != null && nextUri != null && analyzedPair != (currentUri to nextUri)) {
+        if (remaining in 0..32_000 && currentUri != null && nextUri != null && analyzedPair != (currentUri to nextUri)) {
             cancelAnalysis()
             analyzedPair = currentUri to nextUri
             analysis = analysisScope.launch {
-                edges = analyzer.measure(currentUri, true) to analyzer.measure(nextUri, false)
+                val plan = serverClient.requestPlan(currentUri, nextUri, duration, 0L)
+                serverPlan = plan
+                if (plan == null) {
+                    edges = analyzer.measure(currentUri, true) to analyzer.measure(nextUri, false)
+                }
             }
         }
-        val overlap = planOverlap(duration, edges)
-        if (remaining > overlap + 3500 || remaining < 0) {
+        val activePlan = serverPlan
+        val effectiveDuration = (duration - (activePlan?.tailTrimMs ?: 0L)).coerceAtLeast(duration / 2)
+        val effectiveRemaining = effectiveDuration - primary.currentPosition
+        val rawOverlap = activePlan?.overlapMs ?: planOverlap(duration, edges)
+        val overlap = rawOverlap.coerceIn(5000L, (duration / 3).coerceAtLeast(5000L).coerceAtMost(10_500L))
+        if (effectiveRemaining > overlap + 4000 || effectiveRemaining < 0) {
             reset()
             return
         }
@@ -114,6 +124,10 @@ internal class AutoMixEngine(private val context: Context, private val primary: 
                 incoming = it
                 it.volume = 0f
                 it.setMediaItem(primary.getMediaItemAt(next))
+                val cue = activePlan?.cueMs ?: 0L
+                if (cue > 0L) it.seekTo(cue)
+                val spd = activePlan?.speed ?: 1f
+                if (spd != 1f) it.playbackParameters = androidx.media3.common.PlaybackParameters(spd)
                 it.prepare()
             }
         }
@@ -122,36 +136,41 @@ internal class AutoMixEngine(private val context: Context, private val primary: 
             return
         }
         if (!autoMixActive) {
-            if (remaining !in 550..overlap || secondary.playbackState != Player.STATE_READY) return
+            if (effectiveRemaining !in 550..overlap || secondary.playbackState != Player.STATE_READY) return
             baseVolume = primary.volume
-            val outgoingRms = edges?.first?.rms
-            val incomingRms = edges?.second?.rms
-            levelMatch = if (outgoingRms != null && incomingRms != null && outgoingRms > .005 && incomingRms > .005) {
-                (outgoingRms / incomingRms).coerceIn(.70, 1.35)
-            } else 1.0
+            levelMatch = activePlan?.levelMatch ?: run {
+                val outgoingRms = edges?.first?.rms
+                val incomingRms = edges?.second?.rms
+                if (outgoingRms != null && incomingRms != null && outgoingRms > .005 && incomingRms > .005) {
+                    (outgoingRms / incomingRms).coerceIn(.70, 1.35)
+                } else 1.0
+            }
             start = primary.currentPosition
             autoMixActive = true
             secondary.play()
         }
         if (!secondary.isPlaying) {
-            if (remaining < 240) reset()
+            if (effectiveRemaining < 240) reset()
             return
         }
-        val fraction = ((primary.currentPosition - start).toDouble() / (duration - start - 180).coerceAtLeast(1)).coerceIn(0.0, 1.0)
-        // Extra headroom at the middle of the curve bounds the sum to the primary volume.
-        val angle = fraction * PI / 2
+        val fraction = ((primary.currentPosition - start).toDouble() / (effectiveDuration - start - 220).coerceAtLeast(1)).coerceIn(0.0, 1.0)
+        // Smooth S-curve equal-power crossfade without midpoint loudness dip or handoff jump.
+        val smooth = fraction * fraction * (3.0 - 2.0 * fraction)
+        val angle = smooth * PI / 2.0
         val fadeOut = cos(angle)
-        val fadeIn = sin(angle) * (1.0 + (levelMatch - 1.0) * (1.0 - fraction))
-        val headroom = (fadeOut + fadeIn).coerceAtLeast(1.0)
-        primary.volume = (baseVolume * fadeOut / headroom).toFloat()
-        secondary.volume = (baseVolume * fadeIn / headroom).toFloat()
+        val gainMatch = levelMatch + (1.0 - levelMatch) * smooth
+        val fadeIn = sin(angle) * gainMatch
+        val energy = kotlin.math.sqrt(fadeOut * fadeOut + fadeIn * fadeIn).coerceAtLeast(1.0)
+        primary.volume = (baseVolume * fadeOut / energy).toFloat().coerceIn(0f, baseVolume)
+        secondary.volume = (baseVolume * fadeIn / energy).toFloat().coerceIn(0f, baseVolume)
         if (fraction >= 1.0) {
             val target = secondary.currentPosition
             handoff = true
             try {
+                // Keep primary silent until seek completes, then swap atomically in handoffTick.
+                primary.volume = 0f
                 primary.seekTo(next, target)
-                // Keep the prebuffered decoder playing while the session decoder seeks.
-                handler.postDelayed(handoffTick, 35)
+                handler.postDelayed(handoffTick, 25)
             } catch (error: RuntimeException) {
                 reset()
             }
@@ -165,9 +184,12 @@ internal class AutoMixEngine(private val context: Context, private val primary: 
             if (!primary.playWhenReady || primary.currentMediaItemIndex != index || primary.isPlaying || ++attempts >= 30) {
                 attempts = 0
                 transitionAttempted = false
+                // Atomic volume swap to prevent double-loudness spike or sudden jump
+                incoming?.volume = 0f
+                primary.volume = baseVolume
                 cancelAnalysis()
                 reset()
-            } else handler.postDelayed(this, 35)
+            } else handler.postDelayed(this, 25)
         }
     }
 
@@ -186,6 +208,7 @@ internal class AutoMixEngine(private val context: Context, private val primary: 
         analysis = null
         analyzedPair = null
         edges = null
+        serverPlan = null
     }
 
     fun close() {

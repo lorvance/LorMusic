@@ -79,11 +79,7 @@ private fun detectNewsLanguage(text: String): String {
     return "en"
 }
 
-private fun newsOrigin(): String {
-    val ep = System.getProperty("lormusic.lorraineEndpoint", "")
-    val u = runCatching { if (ep.startsWith("https://")) URL(ep) else null }.getOrNull()
-    return if (u != null) "${u.protocol}://${u.host}" + if (u.port > 0) ":${u.port}" else "" else ""
-}
+private fun newsOrigin(): String = resolveServerOrigin()
 
 private suspend fun fetchDesktopNews(): List<DesktopNewsEntry> = withContext(Dispatchers.IO) {
     val origin = newsOrigin()
@@ -196,7 +192,7 @@ private suspend fun translateNewsDesktop(text: String, targetLang: String): Stri
     val clean = text.trim()
     if (clean.isEmpty()) return@withContext clean
     val tl = targetLang.lowercase().take(2).ifBlank { "ru" }
-    if (origin.isNotBlank()) runCatching {
+    runCatching {
         val encoded = URLEncoder.encode(clean.take(4000), "UTF-8")
         val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$tl&dt=t&q=$encoded"
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -242,7 +238,7 @@ private fun NewsRemoteImage(url: String, modifier: Modifier = Modifier, contentS
     val bmp by produceState<ImageBitmap?>(newsBitmapCache[url], url) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                if (origin.isNotBlank()) runCatching {
+                runCatching {
                     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 8000
                         readTimeout = 15000

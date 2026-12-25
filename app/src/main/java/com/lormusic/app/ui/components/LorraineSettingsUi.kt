@@ -124,6 +124,7 @@ fun LorraineLimitsSheet(
     hazeState: HazeState? = null,
     enableBlur: Boolean = true,
     useGlass: Boolean = false,
+    sheetModifier: Modifier = Modifier,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -174,7 +175,7 @@ fun LorraineLimitsSheet(
         contentAlignment = Alignment.BottomCenter
     ) {
         Box(
-            modifier = Modifier
+            modifier = sheetModifier
                 .fillMaxWidth()
                 .clip(sheetShape)
                 .then(sheetBlurModifier)
@@ -335,6 +336,7 @@ fun LorraineLimitsIntroSheet(
     hazeState: HazeState? = null,
     enableBlur: Boolean = true,
     useGlass: Boolean = false,
+    sheetModifier: Modifier = Modifier,
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -376,7 +378,7 @@ fun LorraineLimitsIntroSheet(
         contentAlignment = Alignment.BottomCenter
     ) {
         Box(
-            modifier = Modifier
+            modifier = sheetModifier
                 .fillMaxWidth()
                 .clip(sheetShape)
                 .then(sheetBlurModifier)

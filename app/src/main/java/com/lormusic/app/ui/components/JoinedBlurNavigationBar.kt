@@ -92,6 +92,7 @@ fun <T> JoinedBlurNavigationBar(
         Box(
             Modifier.fillMaxWidth()
                 .height(58.dp)
+                .dockSharedElement("tabGroup", zIndexInOverlay = 1f)
                 .clip(CircleShape)
                 .then(surface)
                 .border(1.dp, colors.outlineVariant.copy(alpha = .4f), CircleShape)
@@ -142,29 +143,40 @@ fun <T> JoinedBlurNavigationBar(
                                     .coerceIn(0, count - 1) == i
                             else index == i
                         Column(
-                            Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable {
+                            Modifier.weight(1f).dockSkipLookahead().fillMaxHeight().clip(CircleShape).clickable {
                                 select(i)
                             },
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             val text = if (i < items.size) label(items[i]) else strings.searchTitle
-                            Icon(
-                                if (i < items.size) icon(items[i]) else Icons.Default.Search,
-                                text,
-                                Modifier.size(if (showLabels) 22.dp else 26.dp),
-                                tint =
-                                    if (active) colors.primary
-                                    else colors.onSurface.copy(alpha = .7f),
-                            )
-                            if (showLabels)
-                                Text(
+                            val isActiveRegular = i < items.size && active
+                            Box(
+                                modifier = if (isActiveRegular) {
+                                    Modifier.dockSharedElement("activeTabIcon", zIndexInOverlay = 1f)
+                                } else {
+                                    Modifier.dockAnimateEnterExitTab()
+                                }
+                            ) {
+                                Icon(
+                                    if (i < items.size) icon(items[i]) else Icons.Default.Search,
                                     text,
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = if (active) colors.primary else colors.onSurfaceVariant,
+                                    Modifier.size(if (showLabels) 22.dp else 26.dp),
+                                    tint =
+                                        if (active) colors.primary
+                                        else colors.onSurface.copy(alpha = .7f),
                                 )
+                            }
+                            if (showLabels)
+                                Box(Modifier.dockAnimateEnterExitTab()) {
+                                    Text(
+                                        text,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = if (active) colors.primary else colors.onSurfaceVariant,
+                                    )
+                                }
                         }
                     }
                 }

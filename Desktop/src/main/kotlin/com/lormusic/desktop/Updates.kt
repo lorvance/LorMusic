@@ -13,7 +13,7 @@ import java.time.Duration
 import kotlinx.coroutines.*
 import org.json.*
 
-const val DESKTOP_VERSION = "1.9.2"
+const val DESKTOP_VERSION = "1.9.3"
 fun currentAppImage():String? = System.getenv("LORMUSIC_APPIMAGE")?.takeIf{it.isNotBlank() && it == System.getenv("APPIMAGE")}
 
 data class DesktopRelease(
@@ -238,6 +238,10 @@ fun UpdateSettings(a: Actions) {
         a.state.autoUpdates = it
         a.changed()
     }
+    LaunchedEffect(Unit) { DesktopAutoMix.ensureLoaded() }
+    PreferenceSwitch("Уведомления об обновлениях", DesktopAutoMix.updateNotificationsEnabled) {
+        DesktopAutoMix.setUpdateNotifyEnabled(it)
+    }
     Text(updates.status.ifBlank { t("Текущая версия %s").format(DESKTOP_VERSION) })
     TextButton({ a.scope.launch { updates.check(a, true) } }, enabled = !updates.busy) {
         Text(t("Проверить обновления"))
@@ -258,6 +262,9 @@ fun UpdateNotice(a: Actions) {
         }
     }
     val r = updates.release ?: return
+    LaunchedEffect(r.version) {
+        DesktopAutoMix.notifyNewRelease(r.version, r.notes)
+    }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     AlertDialog(
         onDismissRequest = { if (!updates.busy) updates.release = null },
