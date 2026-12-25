@@ -86,7 +86,7 @@ fun Modifier.liquidGlass(
 
 /** Shared optical treatment for the title and action bubbles in screen headers. */
 @Composable
-fun headerGlassStyle(enableBlur: Boolean = true): io.github.ntvien.liquidglass.GlassStyle {
+fun headerGlassStyle(enableBlur: Boolean = true, dock: Boolean = false): io.github.ntvien.liquidglass.GlassStyle {
     val surface = MaterialTheme.colorScheme.surface
     val power = 1f - LocalLiquidGlassTransparency.current.coerceIn(0, 100) / 100f
     return io.github.ntvien.liquidglass.GlassDefaults.card().copy(

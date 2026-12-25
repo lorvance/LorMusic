@@ -3,12 +3,15 @@ package com.lormusic.app
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.*
@@ -29,6 +32,14 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.outlined.Settings
+import com.lormusic.app.ui.components.LorraineLimitsIcon
+import com.lormusic.app.ui.components.LorraineLimitsIntroSheet
+import com.lormusic.app.ui.components.LorraineLimitsSheet
+import com.lormusic.app.ui.components.RisingText
+import com.lormusic.app.ui.components.SmoothTextField
+import com.lormusic.app.ui.components.parallax
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -76,29 +87,119 @@ import javax.net.ssl.HttpsURLConnection
 
 private data class Command(val action: String, val argument: String = "", val reply: String = "")
 
-private suspend fun askLorraine(endpoint: String, history: List<Turn>, language: String, imageDataUris: List<String> = emptyList()): Command =
+private enum class LorraineStatus { NONE, THINKING, ANALYZING_IMAGE, SEARCHING_WEB }
+
+private fun buildExtraSystemPrompt(language: String, hasImages: Boolean, webContext: String = ""): String = buildString {
+    if (LorraineStore.customInstructions.isNotEmpty()) {
+        appendLine("User custom instructions (always follow these):")
+        LorraineStore.customInstructions.forEach { appendLine("- $it") }
+        appendLine()
+    }
+    if (LorraineStore.memoryEnabled) {
+        if (LorraineStore.memories.isNotEmpty()) {
+            appendLine("Known facts about the user from memory:")
+            LorraineStore.memories.forEach { appendLine("- $it") }
+            appendLine()
+        }
+        appendLine("Memory rule: If the user shares a useful personal fact (name, pets, hobbies, preferences), append <memory>short fact in user's language</memory> at the end. Only add new facts.")
+    }
+    if (LorraineStore.webSearchEnabled && webContext.isBlank()) {
+        appendLine("Web search: If you need up-to-date facts or to verify an uncertain logo/brand/symbol, append <search>concise query</search>. NEVER use <tool_call> or <function=...> XML.")
+        appendLine("Image search: If the user asks to show/send/find pictures or photos, reply briefly in the user's language and append <image_search>concise English image query</image_search>.")
+        if (hasImages) {
+            appendLine("Image analysis rule: Identify the real-world object, animal, brand, OS, or logo objectively. NEVER assume a logo is the LorMusic logo unless it literally says LorMusic. If the user just shows a personal photo (like their pet), comment warmly without searching the web.")
+        }
+    }
+    if (webContext.isNotBlank()) {
+        appendLine("Use these live web search results to give a concise, accurate answer in language $language (do NOT emit <search> or <tool_call>):")
+        appendLine(webContext)
+    }
+}.trim()
+
+private val thinkTagRegex = Regex("""<think>.*?</think>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val toolCallBlockRegex = Regex("""<tool_call>.*?(?:</tool_call>|$)""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val functionBlockRegex = Regex("""<function=[^>]*>.*?(?:</function>|$)""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val queryTagRegex = Regex("""<query>(.*?)</query>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val fencedJsonActionRegex = Regex("""```(?:json)?\s*\{[\s\S]*?"action"\s*:[\s\S]*?\}\s*```""", RegexOption.IGNORE_CASE)
+
+private fun parseModelOutput(rawInput: String): Command {
+    val withoutThink = rawInput.replace(thinkTagRegex, "").trim()
+    val unwrapped = withoutThink.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+    val wholeJson = runCatching { JSONObject(unwrapped) }.getOrNull()
+    if (wholeJson != null && (wholeJson.has("reply") || wholeJson.has("action"))) {
+        return Command(
+            action = wholeJson.optString("action").ifBlank { "chat" },
+            argument = wholeJson.optString("argument").trim().take(100),
+            reply = wholeJson.optString("reply").take(5000)
+        )
+    }
+    // Check if the model leaked a ```json {"action":"chat","reply":"..."}``` block after normal text
+    val leakedMatch = fencedJsonActionRegex.find(withoutThink)
+    if (leakedMatch != null) {
+        val inner = leakedMatch.value
+            .replace(Regex("""^```(?:json)?\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*```$"""), "")
+            .trim()
+        val parsed = runCatching { JSONObject(inner) }.getOrNull()
+        val beforeText = withoutThink.replace(fencedJsonActionRegex, "").trim()
+        if (parsed != null) {
+            val act = parsed.optString("action").ifBlank { "chat" }
+            val arg = parsed.optString("argument").trim().take(100)
+            val rep = parsed.optString("reply").trim()
+            return Command(act, arg, (rep.ifBlank { beforeText }).take(5000))
+        }
+        return Command("chat", reply = beforeText.take(5000))
+    }
+    return Command("chat", reply = withoutThink.take(5000))
+}
+
+private suspend fun askLorraine(
+    endpoint: String,
+    history: List<Turn>,
+    language: String,
+    imageDataUris: List<String> = emptyList(),
+    webContext: String = ""
+): Command =
     withContext(Dispatchers.IO) {
-        val url = URL(endpoint)
+        val useOwnKey = LorraineStore.isUsingOwnKey()
+        val provider = LorraineStore.apiProvider
+        val targetUrlStr = if (useOwnKey) provider.endpoint else endpoint
+        val url = URL(targetUrlStr)
         require(url.protocol == "https" && url.userInfo == null && url.host.isNotBlank())
-        val messages = JSONArray().put(JSONObject().put("role", "system").put("content",
-            "You are Lorraine, a LorMusic assistant. Reply in language $language with exactly one JSON object: " +
-                "{\"action\":\"chat|glass|playlist\",\"argument\":\"artist name for playlist\",\"reply\":\"response for chat\"}. " +
-                "Use glass only when the user asks to open or find Liquid Glass. Use playlist only when the user requests an artist playlist. " +
-                "Never claim an action happened. Format tables as Markdown. For a requested file, output its complete contents in a fenced code block with a language tag. No other actions exist."))
+
+        val extraSystem = buildExtraSystemPrompt(language, imageDataUris.isNotEmpty(), webContext)
+        val baseSystem = "You are Lorraine, a concise and friendly assistant in LorMusic. Always reply in language $language using clean Markdown. " +
+            "NEVER wrap normal replies in JSON code blocks, and NEVER output <tool_call> or <function=...> XML tags. " +
+            "Only reply with raw JSON {\"action\":\"glass\"} if the user explicitly asks to open Liquid Glass, or {\"action\":\"playlist\",\"argument\":\"artist\"} if the user asks to create an artist playlist." +
+            if (extraSystem.isNotBlank()) "\n\n$extraSystem" else ""
+
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", baseSystem))
         val slice = history.takeLast(12)
         slice.forEachIndexed { idx, turn ->
             if (idx == slice.lastIndex && turn.role == "user" && imageDataUris.isNotEmpty()) {
                 val parts = JSONArray()
-                    .put(JSONObject().put("type", "text").put("text", turn.content.take(3000)))
+                    .put(JSONObject().put("type", "text").put("text", turn.content.take(4000)))
                 imageDataUris.forEach { imgUri ->
                     parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", imgUri)))
                 }
                 messages.put(JSONObject().put("role", turn.role).put("content", parts))
             } else {
-                messages.put(JSONObject().put("role", turn.role).put("content", turn.content.take(3000)))
+                messages.put(JSONObject().put("role", turn.role).put("content", turn.content.take(4000)))
             }
         }
-        val request = JSONObject().put("model", "gpt-oss-120b").put("messages", messages).put("max_tokens", 1400)
+        val chosenModel = if (useOwnKey) {
+            LorraineStore.customModel.ifBlank {
+                if (imageDataUris.isNotEmpty()) provider.defaultVisionModel else provider.defaultModel
+            }
+        } else "gpt-oss-120b"
+
+        val request = JSONObject()
+            .put("model", chosenModel)
+            .put("messages", messages)
+            .put("max_tokens", 1600)
+        if (!useOwnKey && extraSystem.isNotBlank()) {
+            request.put("extra_system", extraSystem.take(5500))
+        }
         val connection = url.openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -106,22 +207,55 @@ private suspend fun askLorraine(endpoint: String, history: List<Turn>, language:
             connection.readTimeout = 90000
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
+            if (useOwnKey) {
+                connection.setRequestProperty("Authorization", "Bearer ${LorraineStore.apiKey}")
+                if (provider == LorraineApiProvider.OPENROUTER) {
+                    connection.setRequestProperty("HTTP-Referer", "https://github.com/lorvance/LorMusic")
+                    connection.setRequestProperty("X-Title", "LorMusic Lorraine")
+                }
+            }
             connection.doOutput = true
             connection.outputStream.use { it.write(request.toString().toByteArray()) }
             check(connection.responseCode in 200..299)
             val envelope = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
             val raw = envelope.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
-            val result = runCatching { JSONObject(raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()) }.getOrNull()
-            if (result == null) return@withContext Command("chat", reply = raw.take(3000))
-            Command(result.optString("action"), result.optString("argument").trim().take(100), result.optString("reply").take(3000))
+            parseModelOutput(raw)
         } finally {
             connection.disconnect()
         }
     }
 
+private val memoryTagRegex = Regex("""<memory>(.*?)</memory>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val searchTagRegex = Regex("""<search>(.*?)</search>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val imageSearchTagRegex = Regex("""<image_search>(.*?)</image_search>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+private fun detectDirectImageRequestQuery(prompt: String): String? {
+    val lower = prompt.lowercase().trim()
+    val triggers = listOf("скинь ", "покажи ", "найди фото ", "найди картинк", "пришли фото ", "пришли картинк", "send me ", "show me ", "find pictures of ", "find photos of ")
+    val matched = triggers.firstOrNull { lower.startsWith(it) || lower.contains(" $it") } ?: return null
+    val hasVisualWord = listOf("фот", "картин", "изображ", "мем", "кош", "кот", "собак", "обои", "pic", "photo", "image", "cat", "dog", "wallpaper", "скинь ", "покажи ").any { lower.contains(it) }
+    if (!hasVisualWord) return null
+    val cleaned = lower
+        .substringAfter(matched)
+        .replace(Regex("""\b(фотки|фотографии|фото|картинки|картинку|изображения|пожалуйста|плиз|мне|pictures|photos|images|of|please)\b"""), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    return cleaned.takeIf { it.length >= 2 }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boolean, transparency: Int, materialArrows: Boolean, close: () -> Unit, glass: () -> Unit, playlist: suspend (String) -> Int) {
+internal fun LorraineScreen(
+    language: String,
+    enableBlur: Boolean,
+    useGlass: Boolean,
+    transparency: Int,
+    materialArrows: Boolean,
+    close: () -> Unit,
+    glass: () -> Unit,
+    openSettings: () -> Unit = {},
+    playlist: suspend (String) -> Int
+) {
     val labels = when (language) {
         "ru" -> listOf("Назад","Настроить подключение","HTTPS-адрес Chat Completions","Сообщения отправляются на указанный сервер.","Сохранить","Сообщение","Отправить","Раздел Liquid Glass открыт.","Треки исполнителя не найдены в медиатеке.","Плейлист создан · %d","Не удалось получить ответ Lorraine.")
         "kk" -> listOf("Артқа","Қосылымды баптау","HTTPS Chat Completions мекенжайы","Хабарламалар көрсетілген серверге жіберіледі.","Сақтау","Хабарлама","Жіберу","Liquid Glass бөлімі ашылды.","Медиатекада бұл орындаушының тректері табылмады.","Плейлист жасалды · %d","Lorraine жауап бере алмады.")
@@ -139,6 +273,16 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
         else -> LorraineActions("Chats", "New chat", "Export chats", "Import chats", "Copy", "Regenerate", "Voice input", "Stop recording", "Could not transcribe speech", "Archive or storage error", "Archive ready", "Chats imported", "Microphone access is required")
     }
     val context = LocalContext.current
+    LaunchedEffect(Unit) { LorraineStore.ensureLoaded(context) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(10_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val limitsSnap = LorraineStore.snapshot(context, nowMs)
+    var showLimitsSheet by remember { mutableStateOf(false) }
     val history = remember(context) { LorraineHistory(context.applicationContext) }
     var chats by remember(history) { mutableStateOf(history.load()) }
     var chatId by remember { mutableStateOf(chats.firstOrNull()?.id ?: LorraineThread().id) }
@@ -152,9 +296,12 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
     var input by remember { mutableStateOf("") }
     val endpoint = BuildConfig.LORRAINE_ENDPOINT
     var busy by remember { mutableStateOf(false) }
-    var busyAnalyzingImage by remember { mutableStateOf(false) }
+    var busyStatus by remember { mutableStateOf(LorraineStatus.NONE) }
 
-    LaunchedEffect(chatId, turns) { if (turns.isNotEmpty()) scroll.scrollToItem(turns.lastIndex) }
+    LaunchedEffect(chatId, turns.size, busy) {
+        val total = turns.size + if (busy) 1 else 0
+        if (total > 0) scroll.scrollToItem(total - 1)
+    }
     var chatQuery by remember { mutableStateOf("") }
     var searchChats by remember { mutableStateOf(false) }
     val greeting = remember(chatId, language) {
@@ -378,6 +525,8 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
 
     fun generate(prompt: String, previous: List<Turn>, replaceIndex: Int? = null, imageDataUris: List<String> = emptyList()) {
         if (busy || recording != null || (prompt.isBlank() && imageDataUris.isEmpty())) return
+        val currentSnap = LorraineStore.snapshot(context)
+        if (currentSnap.isLimited) return
         val effectivePrompt = prompt.ifBlank {
             when (language) {
                 "ru" -> "Что на этом фото?"
@@ -389,13 +538,14 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
             }
         }
         val local = if (replaceIndex == null && attachment == null && imageDataUris.isEmpty()) localLorraine(effectivePrompt) else Command("chat")
-        if (local.action == "chat" && endpoint.isBlank()) {
+        if (local.action == "chat" && endpoint.isBlank() && !LorraineStore.isUsingOwnKey()) {
             feedback = offlineMessage
             return
         }
         feedback = null
         busy = true
-        busyAnalyzingImage = imageDataUris.isNotEmpty()
+        busyStatus = if (imageDataUris.isNotEmpty()) LorraineStatus.ANALYZING_IMAGE else LorraineStatus.THINKING
+        nowMs = System.currentTimeMillis()
         scope.launch {
             try {
                 val savedImagePaths = if (replaceIndex == null && imageDataUris.isNotEmpty()) {
@@ -420,17 +570,77 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                     attachment = null
                     attachedImages = emptyList()
                 }
-                val answer = if (local.action != "chat") local else askLorraine(endpoint, request, language, imageDataUris)
+                var answer = if (local.action != "chat") local else askLorraine(endpoint, request, language, imageDataUris)
+                var foundRemoteImages = emptyList<String>()
+
+                if (answer.action == "chat" && LorraineStore.webSearchEnabled) {
+                    val imgTagQuery = imageSearchTagRegex.find(answer.reply)?.groupValues?.get(1)?.trim()
+                        ?: detectDirectImageRequestQuery(effectivePrompt)
+                    val searchTagQuery = searchTagRegex.find(answer.reply)?.groupValues?.get(1)?.trim()
+                        ?: if (toolCallBlockRegex.containsMatchIn(answer.reply) || functionBlockRegex.containsMatchIn(answer.reply)) {
+                            queryTagRegex.find(answer.reply)?.groupValues?.get(1)?.trim()
+                        } else null
+
+                    if (!imgTagQuery.isNullOrBlank()) {
+                        busyStatus = LorraineStatus.SEARCHING_WEB
+                        foundRemoteImages = LorraineWebSearch.searchImages(imgTagQuery, limit = 4)
+                    }
+
+                    val pLower = effectivePrompt.lowercase()
+                    val isIdentificationQuestion = listOf("что на фото", "что это", "чей лого", "что за лого", "кто это", "what is this", "what logo", "who is this", "identify").any { pLower.contains(it) }
+                    val autoVerifyQuery = if (searchTagQuery.isNullOrBlank() && imageDataUris.isNotEmpty() && isIdentificationQuestion) {
+                        val rLower = answer.reply.lowercase()
+                        val seemsUncertain = listOf("либо", "возможно", "похоже", "может быть", "lormusic", "maybe", "might be", "looks like").any { rLower.contains(it) }
+                        if (seemsUncertain) "blue stylized triangle A logo Linux OS" else null
+                    } else null
+
+                    val finalSearchQuery = searchTagQuery ?: autoVerifyQuery
+                    if (!finalSearchQuery.isNullOrBlank()) {
+                        busyStatus = LorraineStatus.SEARCHING_WEB
+                        val webResults = LorraineWebSearch.searchWeb(finalSearchQuery, language, limit = 5)
+                        val webCtx = if (webResults.isNotEmpty()) LorraineWebSearch.formatWebContext(webResults) else "No web results found. Answer directly from your knowledge without using tool tags."
+                        busyStatus = LorraineStatus.THINKING
+                        answer = askLorraine(endpoint, request, language, imageDataUris, webContext = webCtx)
+                    }
+                }
+
                 if (answer.action == "glass" && replaceIndex == null) {
                     glass()
                     close()
                 } else {
+                    if (LorraineStore.memoryEnabled) {
+                        memoryTagRegex.findAll(answer.reply).forEach { m ->
+                            LorraineStore.addMemory(context, m.groupValues[1])
+                        }
+                    }
+                    val cleanedReply = answer.reply
+                        .replace(thinkTagRegex, "")
+                        .replace(toolCallBlockRegex, "")
+                        .replace(functionBlockRegex, "")
+                        .replace(memoryTagRegex, "")
+                        .replace(searchTagRegex, "")
+                        .replace(imageSearchTagRegex, "")
+                        .replace(fencedJsonActionRegex, "")
+                        .trim()
+                    val promptChars = request.takeLast(8).sumOf { it.content.length }
+                    val usedTokens = LorraineStore.estimateTokens(promptChars, cleanedReply.length, imageDataUris.size)
+                    LorraineStore.recordTokens(context, usedTokens)
+                    nowMs = System.currentTimeMillis()
                     val reply = when {
                         answer.action == "playlist" && replaceIndex == null ->
                             playlist(answer.argument).let { if (it > 0) labels[9].format(it) else labels[8] }
-                        else -> answer.reply.takeIf(String::isNotBlank) ?: error("Empty Lorraine reply")
+                        cleanedReply.isNotBlank() -> cleanedReply
+                        foundRemoteImages.isNotEmpty() -> when (language) {
+                            "ru" -> "Вот что удалось найти:"
+                            "kk" -> "Міне табылған суреттер:"
+                            "uk" -> "Ось що вдалося знайти:"
+                            "de" -> "Hier ist, was ich gefunden habe:"
+                            "pl" -> "Oto co udało się znaleźć:"
+                            else -> "Here is what I found:"
+                        }
+                        else -> error("Empty Lorraine reply")
                     }
-                    val message = Turn("assistant", reply, answer.action == "chat")
+                    val message = Turn("assistant", reply, answer.action == "chat", remoteImages = foundRemoteImages)
                     saveTurns(if (replaceIndex == null) request + message else turns.toMutableList().apply {
                         this[replaceIndex] = message
                     })
@@ -458,7 +668,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                 feedback = labels[10]
             } finally {
                 busy = false
-                busyAnalyzingImage = false
+                busyStatus = LorraineStatus.NONE
             }
         }
     }
@@ -494,7 +704,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                 feedback = ui.archiveError
             } finally {
                 busy = false
-                busyAnalyzingImage = false
+                busyStatus = LorraineStatus.NONE
             }
         }
     }
@@ -519,7 +729,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                 feedback = ui.voiceError
             } finally {
                 busy = false
-                busyAnalyzingImage = false
+                busyStatus = LorraineStatus.NONE
             }
         }
     }
@@ -539,11 +749,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
     DisposableEffect(Unit) {
         onDispose { recording?.discard() }
     }
-    var backProgress by remember { mutableFloatStateOf(0f) }
-    PreviewBackHandler(previewOverride = { backProgress = it }) {
-        if (drawer.isOpen) scope.launch { drawer.close() } else close()
-    }
-    Surface(Modifier.fillMaxSize().backPreviewTransform { backProgress }) {
+    Surface(Modifier.fillMaxSize()) {
         val haze = remember { HazeState() }
         val colors = MaterialTheme.colorScheme
         ModernGlassProviders {
@@ -563,8 +769,9 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                             modifier = Modifier.widthIn(max = 310.dp),
                             drawerContainerColor = colors.surfaceContainerLowest
                         ) {
+                            val drawerHaze = remember { HazeState() }
                             Box(Modifier.fillMaxSize()) {
-                                Column(Modifier.fillMaxSize()) {
+                                Column(Modifier.fillMaxSize().hazeSource(drawerHaze)) {
                                     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(ui.chats, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -640,30 +847,62 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                         }
                                     }
                                 }
-                                Button(
-                                    enabled = !busy,
-                                    onClick = {
-                                        chatId = LorraineThread().id
-                                        input = ""
-                                        feedback = null
-                                        attachedImages = emptyList()
-                                        attachment = null
-                                        scope.launch { drawer.close() }
-                                    },
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color.White,
-                                        contentColor = Color.Black
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                                @Composable
+                                fun Modifier.drawerBubble(shape: androidx.compose.foundation.shape.CornerBasedShape): Modifier =
+                                    liquidGlassBubble(shape, drawerHaze, enableBlur, false)
+
+                                Row(
                                     modifier = Modifier
-                                        .align(Alignment.BottomEnd)
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
                                         .navigationBarsPadding()
-                                        .padding(end = 16.dp, bottom = 14.dp)
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(Icons.Filled.Add, null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(ui.newChat, fontWeight = FontWeight.SemiBold)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(50.dp)
+                                            .drawerBubble(CircleShape)
+                                            .clip(CircleShape)
+                                            .clickable(enabled = !busy) {
+                                                scope.launch { drawer.close() }
+                                                openSettings()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Settings,
+                                            contentDescription = null,
+                                            tint = colors.onSurface,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .height(50.dp)
+                                            .drawerBubble(CircleShape)
+                                            .clip(CircleShape)
+                                            .clickable(enabled = !busy) {
+                                                chatId = LorraineThread().id
+                                                input = ""
+                                                feedback = null
+                                                attachedImages = emptyList()
+                                                attachment = null
+                                                scope.launch { drawer.close() }
+                                            }
+                                            .padding(horizontal = 20.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        NewChatIcon(color = colors.onSurface, modifier = Modifier.size(20.dp))
+                                        Text(
+                                            text = ui.newChat,
+                                            color = colors.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -676,20 +915,28 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                             .hazeSource(haze)) {
                             Box(Modifier.matchParentSize()
                                 .background(Brush.verticalGradient(listOf(colors.background, colors.surfaceContainerLowest, colors.background))))
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(250.dp)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            0.0f to Color.Transparent,
-                                            0.30f to Color.White.copy(alpha = 0.14f),
-                                            0.65f to Color.White.copy(alpha = 0.34f),
-                                            1.0f to Color.White.copy(alpha = 0.56f)
-                                        )
-                                    )
+                            val whiteGlowAlpha by animateFloatAsState(
+                                targetValue = if (turns.isEmpty()) 1f else 0f,
+                                animationSpec = tween(380),
+                                label = "lorraineWhiteGlow"
                             )
+                            if (whiteGlowAlpha > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(250.dp)
+                                        .graphicsLayer { alpha = whiteGlowAlpha }
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.30f to Color.White.copy(alpha = 0.14f),
+                                                0.65f to Color.White.copy(alpha = 0.34f),
+                                                1.0f to Color.White.copy(alpha = 0.56f)
+                                            )
+                                        )
+                                )
+                            }
                             if (turns.isEmpty()) {
                                 Box(
                                     modifier = Modifier
@@ -702,12 +949,12 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(painterResource(R.drawable.ic_lorraine), null, Modifier.size(60.dp), tint = colors.onSurface)
+                                        Icon(painterResource(R.drawable.ic_lorraine), null, Modifier.parallax(8.dp, lean = 12f).size(60.dp), tint = colors.onSurface)
                                         Spacer(Modifier.height(20.dp))
-                                        Text(greeting?.first ?: emptyTitle, color = colors.onBackground, style = MaterialTheme.typography.headlineSmall,
+                                        RisingText(greeting?.first ?: emptyTitle, color = colors.onBackground, style = MaterialTheme.typography.headlineSmall,
                                             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                                         Spacer(Modifier.height(8.dp))
-                                        Text(greeting?.second ?: emptySubtitle, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                                        RisingText(greeting?.second ?: emptySubtitle, color = colors.onSurfaceVariant, style = LocalTextStyle.current, textAlign = TextAlign.Center, wait = 520)
                                     }
                                 }
                             } else {
@@ -777,7 +1024,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                                     }
                                                 }
                                             } else {
-                                                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                     LorraineMarkdown(turn.content, copy = {
                                                         context.getSystemService(ClipboardManager::class.java)
                                                             .setPrimaryClip(ClipData.newPlainText("Lorraine", it))
@@ -792,6 +1039,23 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                                         }
                                                         downloadFile(extension, code)
                                                     })
+                                                    if (turn.remoteImages.isNotEmpty()) {
+                                                        androidx.compose.foundation.lazy.LazyRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            items(turn.remoteImages) { imgUrl ->
+                                                                RemoteUrlImage(
+                                                                    url = imgUrl,
+                                                                    contentDescription = null,
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier
+                                                                        .size(width = 168.dp, height = 136.dp)
+                                                                        .clip(RoundedCornerShape(16.dp))
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                             if (!own) Row {
@@ -810,8 +1074,8 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                     }
                                     if (busy) {
                                         item(key = "lorraine_thinking_status") {
-                                            val statusText = if (busyAnalyzingImage) {
-                                                when (language) {
+                                            val statusText = when (busyStatus) {
+                                                LorraineStatus.ANALYZING_IMAGE -> when (language) {
                                                     "ru" -> "Изучаю изображение"
                                                     "kk" -> "Суретті зерттеп жатырмын"
                                                     "uk" -> "Вивчаю зображення"
@@ -819,8 +1083,15 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                                     "pl" -> "Analizuję obraz"
                                                     else -> "Analyzing image"
                                                 }
-                                            } else {
-                                                when (language) {
+                                                LorraineStatus.SEARCHING_WEB -> when (language) {
+                                                    "ru" -> "Ищу в интернете"
+                                                    "kk" -> "Интернеттен іздеудемін"
+                                                    "uk" -> "Шукаю в інтернеті"
+                                                    "de" -> "Suche im Internet"
+                                                    "pl" -> "Szukam w internecie"
+                                                    else -> "Searching the web"
+                                                }
+                                                else -> when (language) {
                                                     "ru" -> "Думаю"
                                                     "kk" -> "Ойланып жатырмын"
                                                     "uk" -> "Думаю"
@@ -869,10 +1140,37 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                             .topBackdropBlur(haze, colors.background))
                         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().height(62.dp).padding(horizontal = 16.dp),
                             contentAlignment = Alignment.Center) {
-                            IconButton(onClick = { if (drawer.isOpen) scope.launch { drawer.close() } else close() },
-                                modifier = Modifier.align(Alignment.CenterStart).bubble(CircleShape)) {
-                                CompositionLocalProvider(LocalMaterialArrows provides materialArrows) {
-                                    IosBackChevron(color = colors.onBackground)
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .height(46.dp)
+                                    .bubble(CircleShape),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = { if (drawer.isOpen) scope.launch { drawer.close() } else close() },
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    CompositionLocalProvider(LocalMaterialArrows provides materialArrows) {
+                                        IosBackChevron(color = colors.onBackground)
+                                    }
+                                }
+                                Box(
+                                    Modifier
+                                        .width(1.dp)
+                                        .height(22.dp)
+                                        .background(colors.onBackground.copy(alpha = 0.18f))
+                                )
+                                IconButton(
+                                    onClick = { showLimitsSheet = true },
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    LorraineLimitsIcon(
+                                        hourlyRemaining = limitsSnap.hourlyRemainingFraction,
+                                        threeDayRemaining = limitsSnap.threeDayRemainingFraction,
+                                        color = if (limitsSnap.isLimited) colors.error else colors.onBackground,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
                             }
                             Row(
@@ -981,6 +1279,53 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                     trailingIcon = { Text("×") }, enabled = !busy)
                             }
                             downloadProgress?.let { WavyLinearProgressIndicator(it, Modifier.fillMaxWidth().height(14.dp)) }
+                            if (limitsSnap.isLimited) {
+                                val resetMs = if (limitsSnap.isHourlyExhausted) limitsSnap.hourlyResetMs else limitsSnap.threeDayResetMs
+                                val resetDur = LorraineStore.formatDuration(resetMs, language)
+                                val limitMsg = if (limitsSnap.isHourlyExhausted) {
+                                    when (language) {
+                                        "ru" -> "3-часовой лимит исчерпан · Полное обновление через $resetDur"
+                                        "kk" -> "3 сағаттық лимит таусылды · $resetDur кейін толық жаңарады"
+                                        "uk" -> "3-годинний ліміт вичерпано · Повне оновлення через $resetDur"
+                                        "de" -> "3-Stunden-Limit erreicht · Vollständiger Reset in $resetDur"
+                                        "pl" -> "Limit 3-godzinny wyczerpany · Pełne odnowienie za $resetDur"
+                                        else -> "3-hour limit reached · Full reset in $resetDur"
+                                    }
+                                } else {
+                                    when (language) {
+                                        "ru" -> "5-дневный лимит исчерпан · Полное обновление через $resetDur"
+                                        "kk" -> "5 күндік лимит таусылды · $resetDur кейін толық жаңарады"
+                                        "uk" -> "5-денний ліміт вичерпано · Повне оновлення через $resetDur"
+                                        "de" -> "5-Tage-Limit erreicht · Vollständiger Reset in $resetDur"
+                                        "pl" -> "Limit 5-dniowy wyczerpany · Pełne odnowienie za $resetDur"
+                                        else -> "5-day limit reached · Full reset in $resetDur"
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 10.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(colors.surfaceContainerHigh.copy(alpha = 0.85f))
+                                        .clickable { showLimitsSheet = true }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = colors.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = limitMsg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
                             val fileLabel = beta190Text("Выбрать файл", "Choose file", "Вибрати файл", "Datei auswählen", "Wybierz plik")
                             val photoLabel = beta190Text("Выбрать фото", "Choose photo", "Вибрати фото", "Foto auswählen", "Wybierz zdjęcie")
                             val chooseFile = { pickFile.launch(arrayOf("text/plain", "text/markdown", "text/csv", "application/json")) }
@@ -1028,9 +1373,9 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                         .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    BasicTextField(input, { input = it.take(2000) }, Modifier.weight(1f).padding(end = 4.dp),
+                                    SmoothTextField(input, { input = it.take(2000) }, Modifier.weight(1f).padding(end = 4.dp),
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                                        cursorBrush = SolidColor(colors.primary), maxLines = 4,
+                                        cursorColor = colors.primary, maxLines = 4,
                                         decorationBox = { field ->
                                             Box {
                                                 field()
@@ -1055,7 +1400,7 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                                 (input.trim().take(280) + "\n\nAttached file: " + file.first + "\n" + file.second).take(3000)
                                             generate(prompt, turns, imageDataUris = imgs)
                                         },
-                                        enabled = (input.isNotBlank() || attachment != null || attachedImages.isNotEmpty()) && !busy && !encodingImage && recording == null,
+                                        enabled = (input.isNotBlank() || attachment != null || attachedImages.isNotEmpty()) && !busy && !encodingImage && recording == null && !limitsSnap.isLimited,
                                         modifier = Modifier.size(44.dp),
                                         colors = IconButtonDefaults.filledIconButtonColors(
                                             containerColor = colors.primary, contentColor = colors.onPrimary
@@ -1063,6 +1408,15 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                     ) { Icon(Icons.Filled.ArrowUpward, labels[6]) }
                                 }
                             }
+                        }
+                        if (showLimitsSheet) {
+                            LorraineLimitsSheet(
+                                lang = language,
+                                hazeState = haze,
+                                enableBlur = enableBlur,
+                                useGlass = useGlass,
+                                onDismiss = { showLimitsSheet = false }
+                            )
                         }
                         if (showImagePicker) {
                             ImagePicker(
@@ -1083,6 +1437,15 @@ internal fun LorraineScreen(language: String, enableBlur: Boolean, useGlass: Boo
                                         }
                                     }
                                 }
+                            )
+                        }
+                        if (!LorraineStore.limitsIntroSeen) {
+                            LorraineLimitsIntroSheet(
+                                lang = language,
+                                hazeState = haze,
+                                enableBlur = enableBlur,
+                                useGlass = useGlass,
+                                onDismiss = { LorraineStore.markLimitsIntroSeen(context) }
                             )
                         }
                     }

@@ -224,6 +224,9 @@ suspend fun loadSongBitmap(
     imgBmp
 }
 
+internal fun artworkKey(song: com.lormusic.app.model.Song): String =
+    "${song.albumArtUri ?: ""}|${song.uri}"
+
 @Composable
 fun SongArtwork(
     seed: Int,
@@ -233,7 +236,8 @@ fun SongArtwork(
     cornerRadius: Dp = 16.dp,
     showEqualizerOverlay: Boolean = false,
     isPlaying: Boolean = false,
-    showCenterIcon: Boolean = true
+    showCenterIcon: Boolean = true,
+    large: Boolean = false
 ) {
     val context = LocalContext.current
     val cacheKey = remember(songUri, albumArtUri, seed) {
@@ -277,7 +281,7 @@ fun SongArtwork(
                 bitmap = bmp,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = if (large) Modifier.fillMaxSize() else Modifier.fillMaxSize().parallax((-2.5).dp, spare = 1.1f)
             )
         } else {
             DefaultSongCover(seed, Modifier.fillMaxSize(), showNote = showCenterIcon && !showEqualizerOverlay)

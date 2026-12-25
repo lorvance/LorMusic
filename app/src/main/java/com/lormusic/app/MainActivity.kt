@@ -48,6 +48,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.lormusic.app.ui.components.miniPlayerBar
+import com.lormusic.app.ui.components.miniPlayerCover
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lormusic.app.model.betaText
@@ -90,7 +92,9 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = useDynamicColor,
                 accentColor = accentColor
             ) {
-                LorMusicMainContent(playerViewModel)
+                com.lormusic.app.ui.components.ParallaxHost {
+                    LorMusicMainContent(playerViewModel)
+                }
             }
         }
     }
@@ -143,11 +147,17 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
     var settingsCategoryOpen by remember { mutableStateOf(false) }
     com.lormusic.app.ui.components.PlayerBetaPreferences()
     var showLorraine by rememberSaveable { mutableStateOf(false) }
+    var lorraineButton by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var showUpdaterPreview by rememberSaveable { mutableStateOf(false) }
+    val lorraineWindow = com.lormusic.app.ui.components.rememberLiquidWindowState(showLorraine)
+    val updatePreviewWindow = com.lormusic.app.ui.components.rememberLiquidWindowState(showUpdaterPreview)
     var systemDocument by rememberSaveable { mutableStateOf<com.lormusic.app.ui.components.SystemDocument?>(null) }
     var restoreSystemCategory by rememberSaveable { mutableStateOf(false) }
     var glassRequest by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(LorTab.LIBRARY) }
     var openNavigationRequest by remember { mutableStateOf(false) }
+    var openLorraineSettingsRequest by remember { mutableStateOf(false) }
+    var returnToLorraineFromSettings by remember { mutableStateOf(false) }
     val showNewsTab by remember(context) { com.lormusic.app.ui.components.newsTabPreference(context) }
     LaunchedEffect(showNewsTab) {
         if (!showNewsTab && selectedTab == LorTab.NEWS) {
@@ -155,6 +165,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
         }
     }
     var showNowPlaying by remember { mutableStateOf(false) }
+    val playerWindow = com.lormusic.app.ui.components.rememberPlayerWindowState(showNowPlaying)
     var songForActionsSheet by remember { mutableStateOf<Song?>(null) }
     var pendingTrackVisibility by remember { mutableStateOf<Pair<Song, Boolean>?>(null) }
     var songForTagEditor by remember { mutableStateOf<Song?>(null) }
@@ -323,6 +334,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
         com.lormusic.app.ui.components.LocalAppBlurEnabled provides effectiveEnableBlur,
         com.lormusic.app.ui.components.LocalDialogBlurCount provides dialogBlurCount,
         com.lormusic.app.ui.components.LocalBackPreview provides { backProgress = it },
+        com.lormusic.app.ui.components.LocalPlayerWindow provides playerWindow,
         LocalAppBackdrop provides appBackdrop,
         LocalLiquidGlassEnabled provides isGlassActive,
         LocalBottomControlsHeight provides bottomControlsHeight,
@@ -552,7 +564,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                             },
                                             onToggleFavorite = playerViewModel::toggleFavorite,
                                             onSongMoreClick = { songForActionsSheet = it },
-                                            onOpenLorraine = { showLorraine = true },
+                                            onOpenLorraine = { button -> lorraineButton = button; showLorraine = true },
                                             onOpenTagFix = { showTagFixSheet = true },
                                             onOpenYtMusic = { playerViewModel.enterYtMusicMode() },
                                             onOpenSoundCloud = { playerViewModel.enterSoundCloudMode() }
@@ -590,106 +602,17 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                         )
 
                                         LorTab.NEWS -> {
-                                            val langCode = appLanguage.contentLanguageCode
-                                            val newsTitle = when (langCode) {
-                                                "ru" -> "Новости пока недоступны"
-                                                "kk" -> "Жаңалықтар әзірге қолжетімсіз"
-                                                "uk" -> "Новини поки недоступні"
-                                                "de" -> "Neuigkeiten noch nicht verfügbar"
-                                                "pl" -> "Aktualności są jeszcze niedostępne"
-                                                else -> "News is not available yet"
-                                            }
-                                            val newsPlanned = when (langCode) {
-                                                "ru" -> "Раздел новостей планируется в версии 1.9.2."
-                                                "kk" -> "Жаңалықтар бөлімі 1.9.2 нұсқасында жоспарланған."
-                                                "uk" -> "Розділ новин планується у версії 1.9.2."
-                                                "de" -> "Der Bereich Neuigkeiten ist für Version 1.9.2 geplant."
-                                                "pl" -> "Sekcja aktualności jest planowana na wersję 1.9.2."
-                                                else -> "The News section is planned for version 1.9.2."
-                                            }
-                                            val newsHideHint = when (langCode) {
-                                                "ru" -> "Вы можете скрыть вкладку новостей в настройках навигации."
-                                                "kk" -> "Жаңалықтар қойындысын навигация баптауларында жасыруға болады."
-                                                "uk" -> "Ви можете приховати вкладку новин у налаштуваннях навігації."
-                                                "de" -> "Du kannst den Neuigkeiten-Tab in den Navigationseinstellungen ausblenden."
-                                                "pl" -> "Możesz ukryć kartę aktualności w ustawieniach nawigacji."
-                                                else -> "You can hide the News tab in Navigation settings."
-                                            }
-                                            val openNavLabel = when (langCode) {
-                                                "ru" -> "Открыть настройки навигации"
-                                                "kk" -> "Навигация баптауларын ашу"
-                                                "uk" -> "Відкрити налаштування навігації"
-                                                "de" -> "Navigationseinstellungen öffnen"
-                                                "pl" -> "Otwórz ustawienia nawigacji"
-                                                else -> "Open Navigation settings"
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(MaterialTheme.colorScheme.background)
-                                                    .hazeSource(state = hazeState)
-                                                    .appBackdropSource()
-                                                    .padding(horizontal = 28.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                                    modifier = Modifier.padding(bottom = 84.dp)
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(68.dp)
-                                                            .clip(CircleShape)
-                                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Newspaper,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(32.dp)
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text(
-                                                        text = newsTitle,
-                                                        style = MaterialTheme.typography.titleLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                    )
-                                                    Text(
-                                                        text = newsPlanned,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                    )
-                                                    Spacer(Modifier.height(6.dp))
-                                                    Text(
-                                                        text = newsHideHint,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                    )
-                                                    Spacer(Modifier.height(4.dp))
-                                                    FilledTonalButton(
-                                                        onClick = {
-                                                            openNavigationRequest = true
-                                                            selectedTab = LorTab.SETTINGS
-                                                        },
-                                                        shape = CircleShape
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Navigation,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                        Spacer(Modifier.width(8.dp))
-                                                        Text(openNavLabel)
-                                                    }
+                                            com.lormusic.app.ui.screens.NewsScreen(
+                                                appLanguage = appLanguage,
+                                                hazeState = hazeState,
+                                                enableBlur = effectiveEnableBlur,
+                                                useLiquidGlass = effectiveUseLiquidGlass,
+                                                onBackToLibrary = { selectedTab = LorTab.LIBRARY },
+                                                onOpenNavigationSettings = {
+                                                    openNavigationRequest = true
+                                                    selectedTab = LorTab.SETTINGS
                                                 }
-                                            }
+                                            )
                                         }
 
                                         LorTab.SETTINGS -> {
@@ -709,6 +632,13 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                 onLiquidGlassOpened = { glassRequest = false },
                                                 openNavigation = openNavigationRequest,
                                                 onNavigationOpened = { openNavigationRequest = false },
+                                                openLorraineSettings = openLorraineSettingsRequest,
+                                                onLorraineSettingsOpened = { openLorraineSettingsRequest = false },
+                                                returnToLorraineOnBack = returnToLorraineFromSettings,
+                                                onReturnToLorraine = {
+                                                    returnToLorraineFromSettings = false
+                                                    showLorraine = true
+                                                },
                                                 expressiveHeader = playerViewModel.expressiveHeader.value,
                                                 materialArrows = playerViewModel.materialArrows.value,
                                                 onToggleExpressiveHeader = playerViewModel::setExpressiveHeader,
@@ -746,6 +676,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                 betaTesterJokesUnlocked = playerViewModel.betaTesterJokesUnlocked.value,
                                                 onUnlockBetaTesterJokes = playerViewModel::unlockBetaTesterJokes,
                                                 onToggleBetaTesterJokes = playerViewModel::setBetaTesterJokes,
+                                                onOpenUpdaterPreview = { showUpdaterPreview = true },
                                                 betaHideDividers = playerViewModel.betaHideDividers.value,
                                                 useAlbumArtGradient = playerViewModel.useAlbumArtGradient.value,
                                                 useMyWaveCoverGradient = playerViewModel.useMyWaveCoverGradient.value,
@@ -992,11 +923,11 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                             Icon(icon, if (icon == Icons.Filled.Home) YtMusicTab.HOME.getDisplayName(currentStrings)
                                                 else currentStrings.actions, tint = MaterialTheme.colorScheme.onSurface)
                                         }
-                                        Row(Modifier.weight(1f).height(48.dp).dockBounds("accessory").liquidGlassBubble(
+                                        Row(Modifier.weight(1f).height(48.dp).dockBounds("accessory").miniPlayerBar().liquidGlassBubble(
                                             RoundedCornerShape(24.dp), hazeState, effectiveEnableBlur, effectiveUseLiquidGlass
                                         ).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             currentSong?.let { song ->
-                                                SongArtwork(song.coverColorSeed, Modifier.size(34.dp), song.albumArtUri,
+                                                SongArtwork(song.coverColorSeed, Modifier.size(34.dp).miniPlayerCover(), song.albumArtUri,
                                                     song.uri, cornerRadius = 7.dp)
                                                 TextButton(onClick = { showNowPlaying = true }, modifier = Modifier.weight(1f),
                                                     contentPadding = PaddingValues(horizontal = 8.dp)) {
@@ -1122,26 +1053,15 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                     }
                 }
 
-                AnimatedVisibility(
-                    visible = showNowPlaying && currentSong != null,
-                    enter = slideInVertically(
-                        animationSpec = tween(320, easing = FastOutSlowInEasing),
-                        initialOffsetY = { it }
-                    ) + fadeIn(tween(240)),
-                    exit = slideOutVertically(
-                        animationSpec = tween(280, easing = FastOutSlowInEasing),
-                        targetOffsetY = { it }
-                    ) + fadeOut(tween(200))
+                com.lormusic.app.ui.components.PlayerWindow(
+                    state = playerWindow,
+                    open = showNowPlaying && currentSong != null,
+                    song = currentSong,
+                    onBack = { showNowPlaying = false }
                 ) {
                     currentSong?.let { song ->
-                        var nowPlayingBackProgress by remember { mutableFloatStateOf(0f) }
-                        CompositionLocalProvider(
-                            com.lormusic.app.ui.components.LocalBackPreview provides { nowPlayingBackProgress = it }
-                        ) {
                         Surface(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .backPreviewTransform { nowPlayingBackProgress }
+                            modifier = Modifier.fillMaxSize()
                         ) {
                             NowPlayingScreen(
                                 song = song,
@@ -1214,7 +1134,6 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                 onSelectAudioDevice = playerViewModel::setPreferredAudioDevice,
                                 onClose = { showNowPlaying = false }
                             )
-                        }
                         }
                     }
                 }
@@ -1548,7 +1467,13 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
             )
         }
 
-        if (showLorraine) {
+        com.lormusic.app.ui.components.LiquidWindow(
+            state = lorraineWindow,
+            open = showLorraine,
+            origin = lorraineButton,
+            onBack = { showLorraine = false },
+            cover = { lorraineButton?.let { com.lormusic.app.ui.screens.LorraineCapsuleIcons(it) } }
+        ) {
             LorraineScreen(
                 language = appLanguage.contentLanguageCode,
                 enableBlur = effectiveEnableBlur,
@@ -1557,6 +1482,12 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                 materialArrows = playerViewModel.materialArrows.value,
                 close = { showLorraine = false },
                 glass = { glassRequest = true; showLorraine = false; selectedTab = LorTab.SETTINGS },
+                openSettings = {
+                    returnToLorraineFromSettings = true
+                    openLorraineSettingsRequest = true
+                    showLorraine = false
+                    selectedTab = LorTab.SETTINGS
+                },
                 playlist = { artist ->
                     val search = artist.trim().replace("рамштайн", "rammstein", ignoreCase = true)
                     val local = if (search.isBlank()) emptyList() else (playerViewModel.allSongs.value + playerViewModel.savedYtSongs.value + playerViewModel.savedScSongs.value).distinctBy { it.id }.filter {
@@ -1569,6 +1500,17 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                     if (songs.isNotEmpty()) playerViewModel.createPlaylist(artist, songs)
                     songs.size
                 }
+            )
+        }
+
+        if (showUpdaterPreview) {
+            com.lormusic.app.ui.components.BetaAutoUpdaterPreview(
+                icon = selectedAppIcon,
+                language = appLanguage,
+                beta = playerViewModel.enableBetaUpdates.value,
+                onBeta = playerViewModel::setEnableBetaUpdates,
+                onDocument = { doc -> systemDocument = doc },
+                onBack = { showUpdaterPreview = false }
             )
         }
 

@@ -15,7 +15,8 @@ import java.net.URL
 data class AppUpdateInfo(
     val versionName: String,
     val changelog: String,
-    val downloadUrl: String
+    val downloadUrl: String,
+    val size: Long = 0L
 )
 
 sealed interface UpdateState {

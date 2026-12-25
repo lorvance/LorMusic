@@ -11,7 +11,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-internal data class Turn(val role: String, val content: String, val regenerable: Boolean = false, val images: List<String> = emptyList())
+internal data class Turn(
+    val role: String,
+    val content: String,
+    val regenerable: Boolean = false,
+    val images: List<String> = emptyList(),
+    val remoteImages: List<String> = emptyList()
+)
 internal data class LorraineThread(val id: String = UUID.randomUUID().toString(), val turns: List<Turn> = emptyList(), val savedTitle: String = "") {
     val title: String get() = savedTitle.ifBlank {
         turns.firstOrNull { it.role == "user" }?.content.orEmpty().trim()
@@ -75,6 +81,11 @@ internal class LorraineHistory(private val context: Context) {
                     it.images.forEach { path -> imgs.put(path) }
                     obj.put("images", imgs)
                 }
+                if (it.remoteImages.isNotEmpty()) {
+                    val rimgs = JSONArray()
+                    it.remoteImages.forEach { url -> rimgs.put(url) }
+                    obj.put("remoteImages", rimgs)
+                }
                 messages.put(obj)
             }
             array.put(JSONObject().put("id", chat.id).put("messages", messages).put("title", chat.title))
@@ -100,7 +111,9 @@ internal class LorraineHistory(private val context: Context) {
                 require(role in setOf("user", "assistant") && content.length <= 6000)
                 val imgsArray = message.optJSONArray("images")
                 val imgs = if (imgsArray != null) List(imgsArray.length().coerceAtMost(5)) { idx -> imgsArray.optString(idx) }.filter { it.isNotBlank() } else emptyList()
-                Turn(role, content, role == "assistant" && message.optBoolean("regenerate"), imgs)
+                val rImgsArray = message.optJSONArray("remoteImages")
+                val rImgs = if (rImgsArray != null) List(rImgsArray.length().coerceAtMost(6)) { idx -> rImgsArray.optString(idx) }.filter { it.startsWith("http") } else emptyList()
+                Turn(role, content, role == "assistant" && message.optBoolean("regenerate"), imgs, rImgs)
             }, chat.optString("title").take(64))
         }.filter { it.turns.isNotEmpty() }.distinctBy { it.id }
     }

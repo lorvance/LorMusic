@@ -11,7 +11,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -47,7 +50,7 @@ class PlaybackService : MediaSessionService() {
         addSession(session)
 
         val notificationProvider = DefaultMediaNotificationProvider(this)
-        notificationProvider.setSmallIcon(R.drawable.ic_launcher_regular_mono)
+        notificationProvider.setSmallIcon(R.drawable.ic_notification_lormusic)
         setMediaNotificationProvider(notificationProvider)
     }
 
@@ -114,7 +117,25 @@ object SharedPlayerHolder {
                     }
                 }
 
-                return ExoPlayer.Builder(appContext)
+                SoundTuning.start(appContext)
+                val renderersFactory = object : DefaultRenderersFactory(appContext) {
+                    override fun buildAudioSink(
+                        context: Context,
+                        enableFloatOutput: Boolean,
+                        enableAudioTrackPlaybackParams: Boolean
+                    ): AudioSink = DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(
+                            arrayOf(
+                                HighsSound(SoundTuning::model) { SoundTuning.highs },
+                                EffectSound { SoundTuning.effect }
+                            )
+                        )
+                        .build()
+                }
+
+                return ExoPlayer.Builder(appContext, renderersFactory)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingDataSourceFactory))
                     .setAudioAttributes(
                         AudioAttributes.Builder()

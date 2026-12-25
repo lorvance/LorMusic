@@ -347,6 +347,7 @@ fun LorMusic(a: Actions, snackbar: SnackbarHostState) {
                                     "Мне нравится" to Icons.Rounded.FavoriteBorder,
                                     "Избранное" to Icons.Rounded.AutoAwesome,
                                     "Загрузки" to Icons.Rounded.Download,
+                                    "Новости" to Icons.Rounded.Newspaper,
                                     "Lorraine" to LorraineLogo,
                                 )
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -490,6 +491,7 @@ fun LorMusic(a: Actions, snackbar: SnackbarHostState) {
                                 )
                             } else Spacer(Modifier.height(20.dp))
                             when {
+                                page == "Новости" -> DesktopNewsScreen(a, language)
                                 page == "Lorraine" -> DesktopLorraine()
                                 page == "Настройки" ->
                                     Settings(

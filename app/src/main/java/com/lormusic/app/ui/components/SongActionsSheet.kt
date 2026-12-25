@@ -1,5 +1,24 @@
 package com.lormusic.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
 import android.view.HapticFeedbackConstants
 import com.lormusic.app.model.betaText
 import androidx.compose.ui.graphics.Color
@@ -40,6 +59,10 @@ import com.lormusic.app.data.YouTubeMusicRepository
 import com.lormusic.app.model.LocalStrings
 import com.lormusic.app.model.Playlist
 import com.lormusic.app.model.Song
+
+internal object SongActionAnchor {
+    var bounds: IntRect? = null
+}
 
 @Composable
 fun SongRow(
@@ -122,7 +145,17 @@ fun SongRow(
                 }
             }
             if (onMoreClick != null) {
-                IconButton(onClick = onMoreClick) {
+                var moreBounds by remember { mutableStateOf<IntRect?>(null) }
+                IconButton(
+                    onClick = {
+                        SongActionAnchor.bounds = moreBounds
+                        onMoreClick()
+                    },
+                    modifier = Modifier.onGloballyPositioned {
+                        val r = it.boundsInRoot()
+                        moreBounds = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
+                    }
+                ) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
                         contentDescription = strings.more,
@@ -157,7 +190,6 @@ fun SongActionsBottomSheet(
     onOpenSpeedDialog: (() -> Unit)? = null
 ) {
     var showPlaylistPicker by remember { mutableStateOf(false) }
-    var showTrackDetails by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     val strings = LocalStrings.current
@@ -165,344 +197,374 @@ fun SongActionsBottomSheet(
     val ytShareUrl = remember(song) { YouTubeMusicRepository.getShareUrl(song) }
     val scShareUrl = remember(song) { SoundCloudRepository.getShareUrl(song) }
     val shareUrl = ytShareUrl ?: scShareUrl
+    val isRemote = song.isRemoteYt || song.isRemoteSc || song.uri.startsWith("http") || song.uri.startsWith("yt://") || song.uri.startsWith("sc://")
 
     val scheme = MaterialTheme.colorScheme
-    val darkSheet = scheme.surface.luminance() < .5f
-    val sheetColor = lerp(scheme.surface, scheme.primary, if (darkSheet) .025f else .015f)
-    val cardColor = lerp(scheme.surfaceContainerLow, scheme.primary, if (darkSheet) .10f else .06f)
+    val shape = RoundedCornerShape(24.dp)
+    val isPureMy = LocalPureMaterialYou.current
+    val useGlass = LocalLiquidGlassEnabled.current && !isPureMy && isLiquidGlassSupported()
+    val appHaze = LocalAppHazeState.current
+    val appBlur = LocalAppBlurEnabled.current
     val neutralIcon = scheme.onSurface
-    val cardOutline = scheme.primary.copy(alpha = .16f)
+    val dividerColor = scheme.outlineVariant.copy(alpha = 0.28f)
+    val deleteRed = Color(0xFFE57373)
 
-    ModalBottomSheet(
-        containerColor = sheetColor,
-        contentColor = scheme.onSurface,
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SongArtwork(seed = song.coverColorSeed, albumArtUri = song.albumArtUri,
-                    songUri = song.uri, cornerRadius = 18.dp, modifier = Modifier.size(72.dp))
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(3.dp))
-                    Text("${song.artist} • ${song.album}", style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (!showPlaylistPicker && !showTrackDetails && !showDeleteConfirm) {
-                    Spacer(Modifier.width(12.dp))
-                    FilledIconButton(onClick = { onPlayNow(); onDismiss() }, modifier = Modifier.size(52.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = scheme.primary,
-                            contentColor = scheme.onPrimary)) {
-                        Icon(Icons.Filled.PlayArrow, strings.playNow, Modifier.size(30.dp))
-                    }
-                }
+    val menuSurfaceMod = when {
+        useGlass -> Modifier
+            .clip(shape)
+            .liquidGlass(shape, hazeState = appHaze, enableBlur = appBlur, interactive = false)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.42f), shape)
+            .border(
+                width = 1.dp,
+                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+                ),
+                shape = shape
+            )
+        !isPureMy && appBlur && appHaze != null -> Modifier
+            .clip(shape)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.88f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+        else -> Modifier
+            .clip(shape)
+            .background(scheme.surfaceContainerHigh, shape)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.30f), shape)
+    }
+
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val pivot = remember { mutableStateOf(TransformOrigin(1f, 0f)) }
+    val anchorRect = remember(song.id) { SongActionAnchor.bounds }
+    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    val provider = remember(gap, anchorRect) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val ref = anchorRect ?: IntRect(
+                    windowSize.width - gap * 6,
+                    windowSize.height / 3,
+                    windowSize.width - gap * 2,
+                    windowSize.height / 3 + gap * 4
+                )
+                val rightAligned = ref.center.x > windowSize.width / 2
+                val candidateX = if (rightAligned) ref.right - popupContentSize.width else ref.left
+                val x = candidateX.coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap))
+                val below = ref.bottom + gap
+                val y = (if (below + popupContentSize.height <= windowSize.height - gap) below
+                    else ref.top - popupContentSize.height - gap)
+                    .coerceIn(gap, (windowSize.height - popupContentSize.height - gap).coerceAtLeast(gap))
+                pivot.value = TransformOrigin(
+                    ((ref.center.x - x).toFloat() / popupContentSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    ((ref.center.y - y).toFloat() / popupContentSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                )
+                return IntOffset(x, y)
             }
-            Spacer(Modifier.height(12.dp))
+        }
+    }
 
-            when {
-                showDeleteConfirm -> {
-                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                        Text(
-                            text = strings.deleteSongDialogTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "«${song.title}»: ${strings.deleteFromDeviceSubtitle}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { showDeleteConfirm = false },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(strings.cancel)
-                            }
-                            Button(
-                                onClick = {
-                                    onDeleteFromDevice?.invoke()
-                                    onDismiss()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                ),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(strings.delete)
-                            }
-                        }
-                    }
-                }
-
-                showTrackDetails -> {
-                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                        Text(strings.fileDetailsTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(8.dp))
-                        Text("${strings.trackTitleField}: ${song.title}", style = MaterialTheme.typography.bodyMedium)
-                        Text("${strings.artistField}: ${song.artist}", style = MaterialTheme.typography.bodyMedium)
-                        Text("${strings.albumField}: ${song.album}", style = MaterialTheme.typography.bodyMedium)
-                        if (song.genre.isNotBlank()) {
-                            Text("${strings.genreField}: ${song.genre}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (song.year.isNotBlank()) {
-                            Text("${strings.yearField}: ${song.year}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Text("${strings.libraryTitle}: ${if (isHidden) "${strings.hiddenFolderName} (${song.folderName})" else song.folderName}", style = MaterialTheme.typography.bodyMedium)
-                        Text("${strings.sortOptionDuration}: ${formatDurationShort(song.durationMs)}", style = MaterialTheme.typography.bodyMedium)
-                        if (!song.filePath.isNullOrBlank()) {
-                            Text(
-                                "Path: ${song.filePath}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        FilledTonalButton(onClick = { showTrackDetails = false }) {
-                            Text(strings.back)
-                        }
-                    }
-                }
-
-                !showPlaylistPicker -> {
-                    val isInUnifiedFav = playlists.find { it.id == "sys_unified_favorites" }
-                        ?.songs?.any { it.id == song.id } == true
-                    @Composable
-                    fun QuickActions(twoColumns: Boolean) {
-                        val actions: List<Triple<ImageVector, String, () -> Unit>> = listOf(
-                            Triple(Icons.Outlined.QueuePlayNext, strings.betaText("songQueue"), { onPlayNext(); onDismiss() }),
-                            Triple(Icons.AutoMirrored.Filled.PlaylistAdd, strings.betaText("songPlaylist"), { showPlaylistPicker = true }),
-                            Triple(if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                strings.betaText(if (isFavorite) "songUnlike" else "songLike"), { onToggleFavorite(); onDismiss() }),
-                            Triple(Icons.Outlined.AutoAwesome, strings.betaText(if (isInUnifiedFav) "songUnifiedRemove" else "songUnified"),
-                                { onAddToPlaylist("sys_unified_favorites"); onDismiss() })
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            actions.chunked(if (twoColumns) 2 else 4).forEach { row ->
-                                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    row.forEach { (icon, label, action) ->
-                                        Surface(onClick = action, shape = RoundedCornerShape(24.dp), color = cardColor,
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, cardOutline),
-                                            modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                            Column(Modifier.heightIn(min = 74.dp).padding(horizontal = 5.dp, vertical = 10.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center) {
-                                                Icon(icon, null, Modifier.size(28.dp), tint = neutralIcon)
-                                                Spacer(Modifier.height(10.dp))
-                                                Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            }
-                                        }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        AnimatedVisibility(
+            visibleState = visible,
+            enter = fadeIn(tween(120)) + scaleIn(
+                spring(dampingRatio = .86f, stiffness = 580f),
+                initialScale = .14f,
+                transformOrigin = pivot.value
+            ),
+            exit = fadeOut(tween(110)) + scaleOut(
+                tween(150),
+                targetScale = .72f,
+                transformOrigin = pivot.value
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 286.dp, max = 330.dp)
+                    .then(menuSurfaceMod)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp)
+                ) {
+                    when {
+                        showDeleteConfirm -> {
+                            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                                Text(
+                                    text = strings.deleteSongDialogTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = deleteRed
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "«${song.title}»: ${strings.deleteFromDeviceSubtitle}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurface.copy(alpha = 0.80f)
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showDeleteConfirm = false },
+                                        shape = CircleShape,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(strings.cancel)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onDeleteFromDevice?.invoke()
+                                            onDismiss()
+                                        },
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = scheme.error,
+                                            contentColor = scheme.onError
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(strings.delete)
                                     }
                                 }
                             }
                         }
-                    }
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        val largeText = LocalDensity.current.fontScale > 1.2f
-                        BoxWithConstraints { QuickActions(twoColumns = maxWidth < 310.dp || largeText) }
-                        if ((onOpenArtistProfile != null && song.artist.isNotBlank()) || onOpenTagEditor != null) {
-                            SongActionCard(cardColor, cardOutline) {
-                                if (onOpenArtistProfile != null && song.artist.isNotBlank()) {
-                                    SongActionRow(strings.artistProfile, song.artist, Icons.Outlined.Person, neutralIcon,
-                                        chevron = true, onClick = { onDismiss(); onOpenArtistProfile(song.artist) })
+
+                        showPlaylistPicker -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { showPlaylistPicker = false }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Filled.ArrowBack, contentDescription = strings.back, modifier = Modifier.size(20.dp))
                                 }
-                                if (onOpenTagEditor != null) {
-                                    if (onOpenArtistProfile != null && song.artist.isNotBlank()) SongActionDivider(cardOutline)
-                                    SongActionRow(strings.editTagsAndCover, strings.editTagsSubtitle, Icons.Outlined.Sell, neutralIcon,
-                                        chevron = true, onClick = { onDismiss(); onOpenTagEditor() })
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = strings.selectPlaylist,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 4.dp))
+                            var createAsUnified by remember { mutableStateOf(song.isRemoteYt || song.isRemoteSc) }
+                            val availablePlaylists = remember(playlists) {
+                                val unifiedFav = playlists.find { it.id == "sys_unified_favorites" }
+                                val others = playlists.filter { !it.isSystem }
+                                if (unifiedFav != null) listOf(unifiedFav) + others else others
+                            }
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                availablePlaylists.take(12).forEach { pl ->
+                                    val isUniFav = pl.id == "sys_unified_favorites"
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onAddToPlaylist(pl.id)
+                                                onDismiss()
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        if (isUniFav) {
+                                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = neutralIcon, modifier = Modifier.size(22.dp))
+                                        } else {
+                                            SongArtwork(seed = pl.coverColorSeed, cornerRadius = 8.dp, modifier = Modifier.size(32.dp))
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (isUniFav) strings.unifiedFavorites else pl.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${pl.songs.size} ${strings.tracksCount}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = scheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        SongActionCard(cardColor, cardOutline) {
-                            if (onToggleHidden != null) {
-                                SongActionRow(if (isHidden) strings.unhideFromStream else strings.hideFromStream,
-                                    if (isHidden) strings.unhideSubtitle else strings.hideSubtitle,
-                                    if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, neutralIcon,
-                                    onClick = { onToggleHidden(); onDismiss() })
-                                SongActionDivider(cardOutline)
-                            }
-                            SongActionRow(strings.trackDetailsAction, icon = Icons.Outlined.Info, tint = neutralIcon,
-                                chevron = true, onClick = { showTrackDetails = true })
-                            if (onOpenEqualizer != null) {
-                                SongActionDivider(cardOutline)
-                                SongActionRow(strings.equalizerTitle, icon = Icons.Outlined.GraphicEq, tint = neutralIcon,
-                                    onClick = { onDismiss(); onOpenEqualizer() })
-                            }
-                            if (onOpenSpeedDialog != null) {
-                                SongActionDivider(cardOutline)
-                                SongActionRow(strings.playbackSpeedTitle, icon = Icons.Outlined.Speed, tint = neutralIcon,
-                                    onClick = { onDismiss(); onOpenSpeedDialog() })
-                            }
-                            if (onDownloadSong != null && (song.isRemoteYt || song.isRemoteSc || song.uri.startsWith("http") || song.uri.startsWith("yt://") || song.uri.startsWith("sc://"))) {
-                                SongActionDivider(cardOutline)
-                                SongActionRow(strings.downloadToPhone, strings.downloadSubtitle, Icons.Outlined.Download, neutralIcon,
-                                    onClick = { onDownloadSong(); onDismiss() })
-                            }
-                            if (shareUrl != null) {
-                                SongActionDivider(cardOutline)
-                                SongActionRow(strings.shareSong, icon = Icons.Outlined.Share, tint = neutralIcon,
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = newPlaylistName,
+                                    onValueChange = { newPlaylistName = it },
+                                    placeholder = { Text(if (createAsUnified) strings.unifiedPlaylist else strings.newPlaylistPlaceholder, maxLines = 1) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilledTonalIconButton(
+                                    enabled = newPlaylistName.isNotBlank(),
                                     onClick = {
-                                        if (scShareUrl != null) SoundCloudRepository.shareSongLink(context, song)
-                                        else YouTubeMusicRepository.shareSongLink(context, song)
+                                        if (createAsUnified && onCreateUnifiedPlaylistWithSong != null) {
+                                            onCreateUnifiedPlaylistWithSong(newPlaylistName.trim())
+                                        } else {
+                                            onCreateNewPlaylistWithSong(newPlaylistName.trim())
+                                        }
                                         onDismiss()
-                                    })
-                            }
-                        }
-                        if (onDeleteFromDevice != null && !song.isRemoteYt && !song.isRemoteSc && !song.uri.startsWith("http") && !song.uri.startsWith("yt://") && !song.uri.startsWith("sc://")) {
-                            SongActionCard(scheme.error.copy(alpha = .10f), scheme.error.copy(alpha = .16f)) {
-                                SongActionRow(strings.deleteFromDevice, strings.deleteFromDeviceSubtitle, Icons.Outlined.Delete,
-                                    scheme.error, onClick = { showDeleteConfirm = true })
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    Text(
-                        text = strings.selectPlaylist,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-                    )
-                    var createAsUnified by remember { mutableStateOf(song.isRemoteYt || song.isRemoteSc) }
-                    val availablePlaylists = remember(playlists) {
-                        val unifiedFav = playlists.find { it.id == "sys_unified_favorites" }
-                        val others = playlists.filter { !it.isSystem }
-                        if (unifiedFav != null) listOf(unifiedFav) + others else others
-                    }
-                    LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
-                        items(availablePlaylists) { pl ->
-                            val isUniFav = pl.id == "sys_unified_favorites"
-                            ListItem(
-                                headlineContent = {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(if (isUniFav) strings.unifiedFavorites else pl.name)
-                                        if (pl.isUnified) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                                            ) {
-                                                Text(
-                                                    text = strings.unifiedPlaylist,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                                )
-                                            }
-                                        }
                                     }
-                                },
-                                supportingContent = { Text("${pl.songs.size} ${strings.tracksCount}") },
-                                leadingContent = {
-                                    if (isUniFav) {
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.AutoAwesome,
-                                                    contentDescription = null,
-                                                    tint = neutralIcon,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        SongArtwork(
-                                            seed = pl.coverColorSeed,
-                                            cornerRadius = 10.dp,
-                                            modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Filled.Add, contentDescription = strings.create)
+                                }
+                            }
+                        }
+
+                        else -> {
+                            val isInUnifiedFav = playlists.find { it.id == "sys_unified_favorites" }
+                                ?.songs?.any { it.id == song.id } == true
+                            val quickItems = listOf(
+                                Triple(Icons.Outlined.QueuePlayNext, strings.betaText("songQueue"), { onPlayNext(); onDismiss() }),
+                                Triple(Icons.AutoMirrored.Filled.PlaylistAdd, strings.betaText("songPlaylist"), { showPlaylistPicker = true }),
+                                Triple(
+                                    if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    strings.betaText(if (isFavorite) "songUnlike" else "songLike"),
+                                    { onToggleFavorite(); onDismiss() }
+                                ),
+                                Triple(
+                                    Icons.Outlined.AutoAwesome,
+                                    strings.betaText(if (isInUnifiedFav) "songUnifiedRemove" else "songUnified"),
+                                    { onAddToPlaylist("sys_unified_favorites"); onDismiss() }
+                                )
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                quickItems.forEach { (icon, label, action) ->
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable(onClick = action)
+                                            .padding(vertical = 8.dp, horizontal = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = label,
+                                            tint = if (icon == Icons.Filled.Favorite) scheme.primary else neutralIcon,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurface.copy(alpha = 0.85f),
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                },
-                                modifier = Modifier.clickable {
-                                    onAddToPlaylist(pl.id)
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = dividerColor,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                            )
+
+                            @Composable
+                            fun PopupMenuRow(
+                                icon: ImageVector,
+                                label: String,
+                                tint: Color = neutralIcon,
+                                onClick: () -> Unit
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(onClick = onClick)
+                                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = tint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            if (onOpenTagEditor != null) {
+                                PopupMenuRow(Icons.Outlined.Edit, strings.editTagsAndCover) {
+                                    onDismiss()
+                                    onOpenTagEditor()
+                                }
+                            }
+                            if (onToggleHidden != null) {
+                                PopupMenuRow(
+                                    if (isHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                    if (isHidden) strings.unhideFromStream else strings.hideFromStream
+                                ) {
+                                    onToggleHidden()
                                     onDismiss()
                                 }
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = createAsUnified,
-                            onCheckedChange = { createAsUnified = it }
-                        )
-                        Text(
-                            text = strings.createUnifiedPlaylist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.clickable { createAsUnified = !createAsUnified }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = newPlaylistName,
-                            onValueChange = { newPlaylistName = it },
-                            placeholder = { Text(if (createAsUnified) strings.unifiedPlaylist else strings.newPlaylistPlaceholder) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            enabled = newPlaylistName.isNotBlank(),
-                            onClick = {
-                                if (createAsUnified && onCreateUnifiedPlaylistWithSong != null) {
-                                    onCreateUnifiedPlaylistWithSong(newPlaylistName.trim())
-                                } else {
-                                    onCreateNewPlaylistWithSong(newPlaylistName.trim())
-                                }
-                                onDismiss()
                             }
-                        ) {
-                            Text(strings.create)
+                            if (onOpenEqualizer != null) {
+                                PopupMenuRow(Icons.Outlined.GraphicEq, strings.equalizerTitle) {
+                                    onDismiss()
+                                    onOpenEqualizer()
+                                }
+                            }
+                            if (onOpenSpeedDialog != null) {
+                                PopupMenuRow(Icons.Outlined.Speed, strings.playbackSpeedTitle) {
+                                    onDismiss()
+                                    onOpenSpeedDialog()
+                                }
+                            }
+                            if (onDownloadSong != null && isRemote) {
+                                PopupMenuRow(Icons.Outlined.Download, strings.downloadToPhone) {
+                                    onDownloadSong()
+                                    onDismiss()
+                                }
+                            }
+                            if (shareUrl != null) {
+                                PopupMenuRow(Icons.Outlined.Share, strings.shareSong) {
+                                    if (scShareUrl != null) SoundCloudRepository.shareSongLink(context, song)
+                                    else YouTubeMusicRepository.shareSongLink(context, song)
+                                    onDismiss()
+                                }
+                            }
+                            if (onDeleteFromDevice != null && !isRemote) {
+                                PopupMenuRow(Icons.Outlined.DeleteOutline, strings.deleteFromDevice, tint = deleteRed) {
+                                    showDeleteConfirm = true
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
-}
-
-fun formatDurationShort(ms: Long): String {
-    val totalSec = (ms / 1000).coerceAtLeast(0L)
-    val min = totalSec / 60
-    val sec = totalSec % 60
-    return "%d:%02d".format(min, sec)
 }
 
 @Composable
@@ -539,4 +601,11 @@ private fun SongActionRow(title: String, subtitle: String? = null, icon: ImageVe
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(24.dp), tint = tint.copy(alpha = .65f))
         }
     }
+}
+
+fun formatDurationShort(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return "%d:%02d".format(min, sec)
 }

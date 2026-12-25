@@ -48,6 +48,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -105,7 +108,7 @@ fun LibraryScreen(
     showBackupNotice: Boolean = false,
     onDismissBackupNotice: () -> Unit = {},
     onExportBackup: () -> Unit = {},
-    onOpenLorraine: () -> Unit = {},
+    onOpenLorraine: (Rect?) -> Unit = {},
     onOpenTagFix: () -> Unit,
     onOpenYtMusic: () -> Unit = {},
     onOpenSoundCloud: () -> Unit = {},
@@ -640,10 +643,11 @@ fun LibraryScreen(
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val stackShape = RoundedCornerShape(22.dp)
-                    Column(Modifier.width(44.dp).then(bubbleModifier(stackShape)).clip(stackShape),
+                    var stackBounds by remember { mutableStateOf<Rect?>(null) }
+                    Column(Modifier.width(44.dp).onGloballyPositioned { stackBounds = it.boundsInRoot() }.then(bubbleModifier(stackShape)).clip(stackShape),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         MoreButtonBubble()
-                        Box(Modifier.size(44.dp, 38.dp).clickable(onClick = onOpenLorraine), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp, 38.dp).clickable { onOpenLorraine(stackBounds) }, contentAlignment = Alignment.Center) {
                             Icon(androidx.compose.ui.res.painterResource(com.lormusic.app.R.drawable.ic_lorraine), "Lorraine", Modifier.size(22.dp))
                         }
                     }
@@ -782,5 +786,17 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+}
+
+/** The icons of the header capsule, for the glass that grows out of it to dissolve. */
+@Composable
+internal fun LorraineCapsuleIcons(bounds: Rect) {
+    val tint = MaterialTheme.colorScheme.onSurface
+    val size = with(LocalDensity.current) { androidx.compose.ui.unit.DpSize(bounds.width.toDp(), bounds.height.toDp()) }
+    Box(Modifier.size(size)) {
+        Icon(Icons.Filled.MoreVert, null, Modifier.align(Alignment.TopCenter).padding(top = (size.height - 38.dp - 22.dp) / 2).size(22.dp), tint)
+        Icon(androidx.compose.ui.res.painterResource(com.lormusic.app.R.drawable.ic_lorraine), null,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).size(22.dp), tint)
     }
 }

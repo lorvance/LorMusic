@@ -44,6 +44,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.tanh
 
+/** Spectrum around the rim; ends with the first color so that the sweep has no seam. */
+internal val RainbowRim = listOf(
+    Color(0xFF5AC8FA), Color(0xFF7D7AFF), Color(0xFFFF6BD6), Color(0xFFFF8A65),
+    Color(0xFFFFE066), Color(0xFF6BF0A0), Color(0xFF5AC8FA),
+)
+
 /**
  * Press state of a glass element: it swells when pressed, tilts toward the finger while dragged and glints at the
  * touch point. It never consumes touches, so `clickable` on the same element still receives the tap.

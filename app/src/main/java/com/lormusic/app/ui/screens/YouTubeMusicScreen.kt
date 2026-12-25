@@ -1100,11 +1100,6 @@ private fun YtHomeTab(
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                Text(
-                                    text = strings.recentsSubtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (recentlyPlayed.isNotEmpty()) {
@@ -1183,11 +1178,6 @@ private fun YtHomeTab(
                                 text = strings.radioMixesTitle,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = strings.radioMixesSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
                             Spacer(Modifier.height(10.dp))
 
@@ -1277,11 +1267,6 @@ private fun YtHomeTab(
                                 text = strings.recommendationsTitle,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = strings.recommendationsSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
                         }
                         IconButton(onClick = onRefresh) {

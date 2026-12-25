@@ -91,6 +91,7 @@ fun Settings(
             }
         }
         DesktopAchievementSettings(a)
+        DesktopLorraineSettingsSection()
         SettingsGroup("Обновления") { UpdateSettings(a) }
         SettingsGroup("Плеер") {
             PreferenceSwitch("Градиент по обложке", a.state.playerGradient) {

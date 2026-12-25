@@ -35,11 +35,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -127,13 +130,21 @@ fun NowPlayingScreen(
     val scShareUrl = remember(song) { SoundCloudRepository.getShareUrl(song) }
     val shareUrl = ytShareUrl ?: scShareUrl
     var showLyrics by remember { mutableStateOf(false) }
-
-    BackHandler {
-        if (showLyrics) {
-            showLyrics = false
-        } else {
-            onClose()
+    var lyricsFromCover by remember { mutableStateOf(true) }
+    var lyricsBanner by remember { mutableStateOf<Rect?>(null) }
+    var lyricsOrigin by remember { mutableStateOf<Rect?>(null) }
+    val lyricsWindow = rememberLiquidWindowState(false)
+    val playerWindow = LocalPlayerWindow.current
+    fun openLyrics(fromCover: Boolean) {
+        if (!lyricsWindow.visible) {
+            lyricsOrigin = if (fromCover) playerWindow?.coverBounds() else lyricsBanner
+            lyricsFromCover = fromCover
         }
+        showLyrics = true
+    }
+    if (playerWindow != null) {
+        LaunchedEffect(lyricsWindow.visible, lyricsFromCover) { playerWindow.coverLent = lyricsWindow.visible && lyricsFromCover }
+        DisposableEffect(playerWindow) { onDispose { playerWindow.coverLent = false } }
     }
 
     var isDraggingSlider by remember { mutableStateOf(false) }
@@ -209,57 +220,13 @@ fun NowPlayingScreen(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             if (blurredCover && android.os.Build.VERSION.SDK_INT >= 31) {
-                SongArtwork(song.coverColorSeed, Modifier.matchParentSize().blur(70.dp), song.albumArtUri,
-                    song.uri, cornerRadius = 0.dp, showCenterIcon = false)
+                FadingArtwork(song, Modifier.matchParentSize().parallax((-26).dp, spare = 1.14f).blur(70.dp))
                 Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background.copy(alpha = .48f)))
             }
 
         }
 
-        AnimatedContent(
-            targetState = showLyrics,
-            transitionSpec = {
-                (fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260)))
-                    .togetherWith(fadeOut(tween(200)) + scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "nowPlayingModeTransition"
-        ) { isFullScreenLyrics ->
-            if (isFullScreenLyrics) {
-                FullScreenLyricsLayout(
-                    song = song,
-                    isPlaying = isPlaying,
-                    positionMs = positionMs,
-                    durationMs = effectiveDuration,
-                    sourceLyrics = lyrics,
-                    isLoading = isLoadingLyrics,
-                    accentColor = accentColor,
-                    enableBlur = enableBlur,
-                    useLiquidGlass = useLiquidGlass,
-                    onTogglePlay = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        onTogglePlay()
-                    },
-                    onPrevious = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        onPrevious()
-                    },
-                    onNext = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        onNext()
-                    },
-                    onSeekToLine = { timestampMs ->
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        onSeek(timestampMs)
-                    },
-                    onRefresh = onRefreshLyrics,
-                    onTranslate = onTranslateLyrics,
-                    onBackToCover = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        showLyrics = false
-                    }
-                )
-            } else {
+        Box(Modifier.fillMaxSize().beneath(lyricsWindow)) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -392,107 +359,24 @@ fun NowPlayingScreen(
 
                     Spacer(Modifier.height(6.dp))
 
-                    var coverDragX by remember { mutableFloatStateOf(0f) }
-                    var swipeDirection by remember { mutableIntStateOf(1) }
-                    val animatedCoverDragX by animateFloatAsState(
-                        targetValue = coverDragX,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "nowPlayingCoverSwipe"
-                    )
-
-                    Box(
+                    val covers = com.lormusic.app.ui.components.rememberCoverCarouselState(song)
+                    com.lormusic.app.ui.components.CoverCarousel(
+                        state = covers,
+                        song = song,
+                        queue = queue,
+                        repeatMode = repeatMode,
+                        enabled = enableSwipe,
+                        scale = { coverScale },
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            openLyrics(fromCover = true)
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .pointerInput(enableSwipe) {
-                                if (!enableSwipe) return@pointerInput
-                                var totalDrag = 0f
-                                detectHorizontalDragGestures(
-                                    onDragStart = { totalDrag = 0f },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        totalDrag += dragAmount
-                                        coverDragX = totalDrag
-                                    },
-                                    onDragCancel = {
-                                        coverDragX = 0f
-                                        totalDrag = 0f
-                                    },
-                                    onDragEnd = {
-                                        val threshold = 85f
-                                        if (totalDrag < -threshold) {
-                                            swipeDirection = 1
-                                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                            onNext()
-                                        } else if (totalDrag > threshold) {
-                                            swipeDirection = -1
-                                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                            onPrevious()
-                                        }
-                                        coverDragX = 0f
-                                        totalDrag = 0f
-                                    }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = song,
-                            transitionSpec = {
-                                val dir = swipeDirection
-                                (slideInHorizontally(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                ) { width -> (width * 0.42f * dir).toInt() } +
-                                    fadeIn(tween(220)) +
-                                    scaleIn(initialScale = 0.88f, animationSpec = tween(240)))
-                                    .togetherWith(
-                                        slideOutHorizontally(
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                        ) { width -> (-width * 0.42f * dir).toInt() } +
-                                            fadeOut(tween(180)) +
-                                            scaleOut(targetScale = 0.86f, animationSpec = tween(200))
-                                    )
-                            },
-                            label = "nowPlayingCoverTransition",
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) { targetSong ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight(0.92f)
-                                    .aspectRatio(1f)
-                                    .graphicsLayer {
-                                        val drag = animatedCoverDragX
-                                        translationX = (drag * 0.68f).coerceIn(-220f, 220f)
-                                        rotationZ = (drag * 0.032f).coerceIn(-9f, 9f)
-                                        val dragScale = 1f - (kotlin.math.abs(drag) / 1500f).coerceIn(0f, 0.08f)
-                                        scaleX = dragScale
-                                        scaleY = dragScale
-                                        alpha = 1f - (kotlin.math.abs(drag) / 950f).coerceIn(0f, 0.25f)
-                                    }
-                                    .scale(coverScale)
-                                    .clip(RoundedCornerShape(30.dp))
-                                    .clickable {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                        showLyrics = true
-                                    }
-                            ) {
-                                SongArtwork(
-                                    seed = targetSong.coverColorSeed,
-                                    albumArtUri = targetSong.albumArtUri,
-                                    songUri = targetSong.uri,
-                                    cornerRadius = 30.dp,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    }
+                    )
 
                     Spacer(Modifier.height(6.dp))
 
@@ -796,17 +680,81 @@ fun NowPlayingScreen(
 
                     Spacer(Modifier.height(4.dp))
 
-                    LiveBottomLyricBanner(
-                        activeLine = activeLyricLine,
-                        isLoadingLyrics = isLoadingLyrics,
-                        isPlaying = isPlaying,
-                        accentColor = effectiveAccentColor,
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            showLyrics = true
-                        }
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { lyricsBanner = it.boundsInRoot() }
+                            .graphicsLayer { alpha = if (lyricsWindow.visible && !lyricsFromCover) 0f else 1f }
+                    ) {
+                        LiveBottomLyricBanner(
+                            activeLine = activeLyricLine,
+                            isLoadingLyrics = isLoadingLyrics,
+                            isPlaying = isPlaying,
+                            accentColor = effectiveAccentColor,
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                openLyrics(fromCover = false)
+                            }
+                        )
+                    }
                 }
+        }
+
+        LiquidWindow(
+            state = lyricsWindow,
+            open = showLyrics,
+            origin = lyricsOrigin,
+            onBack = { showLyrics = false },
+            originCorner = if (lyricsFromCover) 30.dp else 22.dp,
+            shrink = true,
+            cover = {
+                if (lyricsFromCover) {
+                    SongArtwork(song.coverColorSeed, Modifier.fillMaxSize(), song.albumArtUri, song.uri, cornerRadius = 0.dp, large = true)
+                } else {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)), contentAlignment = Alignment.Center) {
+                        LiveBottomLyricBanner(activeLine = activeLyricLine, isLoadingLyrics = isLoadingLyrics, isPlaying = isPlaying, accentColor = effectiveAccentColor, onClick = {})
+                    }
+                }
+            }
+        ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                if (blurredCover && android.os.Build.VERSION.SDK_INT >= 31) {
+                    FadingArtwork(song, Modifier.matchParentSize().parallax((-26).dp, spare = 1.14f).blur(70.dp))
+                    Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background.copy(alpha = .48f)))
+                }
+                FullScreenLyricsLayout(
+                    song = song,
+                    isPlaying = isPlaying,
+                    positionMs = positionMs,
+                    durationMs = effectiveDuration,
+                    sourceLyrics = lyrics,
+                    isLoading = isLoadingLyrics,
+                    accentColor = accentColor,
+                    enableBlur = enableBlur,
+                    useLiquidGlass = useLiquidGlass,
+                    onTogglePlay = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        onTogglePlay()
+                    },
+                    onPrevious = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        onPrevious()
+                    },
+                    onNext = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        onNext()
+                    },
+                    onSeekToLine = { timestampMs ->
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        onSeek(timestampMs)
+                    },
+                    onRefresh = onRefreshLyrics,
+                    onTranslate = onTranslateLyrics,
+                    onBackToCover = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        showLyrics = false
+                    }
+                )
             }
         }
     }

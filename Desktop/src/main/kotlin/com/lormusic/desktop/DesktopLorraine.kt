@@ -94,11 +94,32 @@ private fun loadThumbBitmap(path: String): ImageBitmap? = runCatching {
     SkiaImage.makeFromEncoded(file.readBytes()).toComposeImageBitmap()
 }.getOrNull()
 
+private val desktopMemoryRegex = Regex("<memory>(.*?)</memory>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val desktopThinkRegex = Regex("<think>.*?</think>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
 private fun askLorraine(messages: List<Turn>): String {
-    val endpoint = URI(System.getProperty("lormusic.lorraineEndpoint",
-        "https://january-temporal-sapphire-guided.trycloudflare.com/v1/chat/completions"))
+    DesktopLorraineStore.ensureLoaded()
+    val useOwn = DesktopLorraineStore.isUsingOwnKey()
+    val endpointStr = if (useOwn) DesktopLorraineStore.provider.endpoint
+        else System.getProperty("lormusic.lorraineEndpoint", "")
+    require(endpointStr.isNotBlank())
+    val endpoint = URI(endpointStr)
     require(endpoint.scheme == "https" && endpoint.userInfo == null)
-    val history = JSONArray(messages.takeLast(10).mapIndexed { idx, turn ->
+    val sysParts = mutableListOf<String>()
+    if (DesktopLorraineStore.customInstructions.isNotEmpty()) {
+        sysParts += "User custom instructions:\n" + DesktopLorraineStore.customInstructions.joinToString("\n") { "- $it" }
+    }
+    if (DesktopLorraineStore.memoryEnabled && DesktopLorraineStore.memories.isNotEmpty()) {
+        sysParts += "Remembered facts about the user:\n" + DesktopLorraineStore.memories.joinToString("\n") { "- $it" }
+    }
+    if (DesktopLorraineStore.memoryEnabled) {
+        sysParts += "If the user shares a useful personal fact worth remembering, append <memory>fact</memory> at the end of your reply."
+    }
+    val history = JSONArray()
+    if (sysParts.isNotEmpty()) {
+        history.put(JSONObject().put("role", "system").put("content", sysParts.joinToString("\n\n")))
+    }
+    messages.takeLast(10).forEachIndexed { idx, turn ->
         val obj = JSONObject().put("role", turn.role)
         val includeImages = turn.role == "user" && turn.images.isNotEmpty() && idx >= (messages.takeLast(10).size - 2)
         if (includeImages) {
@@ -118,18 +139,35 @@ private fun askLorraine(messages: List<Turn>): String {
         } else {
             obj.put("content", turn.content.take(1800))
         }
-        obj
-    })
-    val request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(75))
+        history.put(obj)
+    }
+    val bodyObj = JSONObject().put("messages", history)
+    if (useOwn) {
+        val model = DesktopLorraineStore.customModel.ifBlank { DesktopLorraineStore.provider.defaultModel }
+        bodyObj.put("model", model)
+    }
+    val reqBuilder = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(75))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(JSONObject().put("messages", history).toString())).build()
+    if (useOwn) {
+        reqBuilder.header("Authorization", "Bearer ${DesktopLorraineStore.apiKey}")
+    }
+    val request = reqBuilder.POST(HttpRequest.BodyPublishers.ofString(bodyObj.toString())).build()
     val response = chatClient.send(request, HttpResponse.BodyHandlers.ofString())
     check(response.statusCode() == 200)
     val content = JSONObject(response.body()).getJSONArray("choices")
         .getJSONObject(0).getJSONObject("message").getString("content")
-    return runCatching { JSONObject(content).getString("reply") }.getOrDefault(content).trim().also {
-        require(it.isNotBlank())
+    val rawReply = runCatching { JSONObject(content).getString("reply") }.getOrDefault(content)
+    if (DesktopLorraineStore.memoryEnabled) {
+        desktopMemoryRegex.findAll(rawReply).forEach { m -> DesktopLorraineStore.addMemory(m.groupValues[1]) }
     }
+    val cleaned = rawReply
+        .replace(desktopThinkRegex, "")
+        .replace(desktopMemoryRegex, "")
+        .trim()
+    val promptChars = messages.takeLast(10).sumOf { it.content.length }
+    val imgCount = messages.lastOrNull()?.images?.size ?: 0
+    DesktopLorraineStore.recordTokens(((promptChars + cleaned.length) / 3).coerceAtLeast(120) + imgCount * 750)
+    return cleaned.also { require(it.isNotBlank()) }
 }
 
 internal val LorraineLogo by lazy {
@@ -162,6 +200,7 @@ private fun saveCode(language: String, code: String, replaceLabel: String) {
 @Composable
 internal fun DesktopLorraine() {
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { DesktopLorraineStore.ensureLoaded() }
     val history = remember { LorraineHistory(dataDir) }
     var chats by remember { mutableStateOf(history.load()) }
     var active by remember { mutableStateOf(chats.firstOrNull() ?: LorraineThread()) }
@@ -205,12 +244,30 @@ internal fun DesktopLorraine() {
     }
 
     fun send() {
+        if (DesktopLorraineStore.isLimited()) return
         val prompt = input.text.trim()
         val attached = pendingImages
         if ((prompt.isEmpty() && attached.isEmpty()) || busy) return
         input = TextFieldValue()
         pendingImages = emptyList()
         generate((messages + Turn("user", prompt, images = attached)).takeLast(200))
+    }
+
+    if (!DesktopLorraineStore.limitsIntroSeen) {
+        AlertDialog(
+            onDismissRequest = { DesktopLorraineStore.markIntroSeen() },
+            title = { Text(t("Представляем лимиты"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(t("Следите за доступными лимитами и временем их обновления."))
+                    Text("Трёхчасовой лимит: 100% (обновление каждые 3 часа)", fontWeight = FontWeight.SemiBold)
+                    Text("Пятидневный лимит: 40% (обновление раз в 5 дней)", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { DesktopLorraineStore.markIntroSeen() }) { Text(t("Понятно")) }
+            }
+        )
     }
 
     val imagesFilterLabel = t("Изображения")

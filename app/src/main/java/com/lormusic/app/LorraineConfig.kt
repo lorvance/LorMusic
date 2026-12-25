@@ -1,0 +1,346 @@
+package com.lormusic.app
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+
+enum class LorraineApiProvider(
+    val id: String,
+    val displayName: String,
+    val endpoint: String,
+    val defaultModel: String,
+    val defaultVisionModel: String
+) {
+    GROQ(
+        id = "groq",
+        displayName = "Groq",
+        endpoint = "https://api.groq.com/openai/v1/chat/completions",
+        defaultModel = "llama-3.3-70b-versatile",
+        defaultVisionModel = "meta-llama/llama-4-scout-17b-16e-instruct"
+    ),
+    OPENROUTER(
+        id = "openrouter",
+        displayName = "OpenRouter",
+        endpoint = "https://openrouter.ai/api/v1/chat/completions",
+        defaultModel = "google/gemini-2.0-flash-001",
+        defaultVisionModel = "google/gemini-2.0-flash-001"
+    ),
+    GOOGLE(
+        id = "google",
+        displayName = "Google",
+        endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        defaultModel = "gemini-2.5-flash",
+        defaultVisionModel = "gemini-2.5-flash"
+    ),
+    DEEPSEEK(
+        id = "deepseek",
+        displayName = "DeepSeek",
+        endpoint = "https://api.deepseek.com/chat/completions",
+        defaultModel = "deepseek-chat",
+        defaultVisionModel = "deepseek-chat"
+    ),
+    ZAI(
+        id = "zai",
+        displayName = "z.ai",
+        endpoint = "https://api.z.ai/api/paas/v4/chat/completions",
+        defaultModel = "glm-4.5-flash",
+        defaultVisionModel = "glm-4.5v"
+    ),
+    OPENAI(
+        id = "openai",
+        displayName = "OpenAI",
+        endpoint = "https://api.openai.com/v1/chat/completions",
+        defaultModel = "gpt-4o-mini",
+        defaultVisionModel = "gpt-4o-mini"
+    );
+
+    companion object {
+        fun fromId(id: String?): LorraineApiProvider =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: GROQ
+    }
+}
+
+data class LorraineLimitsSnapshot(
+    val shortUsedTokens: Int,
+    val shortLimitTokens: Int,
+    val shortResetMs: Long,
+    val longUsedTokens: Int,
+    val longLimitTokens: Int,
+    val longResetMs: Long,
+    val bypassedByOwnKey: Boolean
+) {
+    val shortRemainingTokens: Int get() = (shortLimitTokens - shortUsedTokens).coerceAtLeast(0)
+    val longRemainingTokens: Int get() = (longLimitTokens - longUsedTokens).coerceAtLeast(0)
+
+    val hourlyRemainingFraction: Float
+        get() = (shortRemainingTokens.toFloat() / shortLimitTokens.toFloat()).coerceIn(0f, 1f)
+
+    val threeDayRemainingFraction: Float
+        get() = (longRemainingTokens.toFloat() / longLimitTokens.toFloat()).coerceIn(0f, 1f)
+
+    val shortRemainingPercent: Int
+        get() = if (bypassedByOwnKey) 100 else (hourlyRemainingFraction * 100f).toInt().coerceIn(0, 100)
+
+    val longRemainingPercent: Int
+        get() = if (bypassedByOwnKey) 100 else (threeDayRemainingFraction * 100f).toInt().coerceIn(0, 100)
+
+    val hourlyResetMs: Long get() = shortResetMs
+    val threeDayResetMs: Long get() = longResetMs
+
+    val isHourlyExhausted: Boolean get() = !bypassedByOwnKey && shortUsedTokens >= shortLimitTokens
+    val isThreeDayExhausted: Boolean get() = !bypassedByOwnKey && longUsedTokens >= longLimitTokens
+    val isLimited: Boolean get() = isHourlyExhausted || isThreeDayExhausted
+}
+
+object LorraineStore {
+    const val SHORT_TOKEN_LIMIT = 40_000
+    const val LONG_TOKEN_LIMIT = 150_000
+    private const val SHORT_WINDOW_MS = 3L * 3_600_000L
+    private const val LONG_WINDOW_MS = 5L * 24L * 3_600_000L
+    private const val PREFS_NAME = "lorraine_config_v1"
+
+    private var loaded = false
+
+    var useCustomApiKey by mutableStateOf(false)
+        private set
+    var apiProvider by mutableStateOf(LorraineApiProvider.GROQ)
+        private set
+    var apiKey by mutableStateOf("")
+        private set
+    var customModel by mutableStateOf("")
+        private set
+    var memoryEnabled by mutableStateOf(true)
+        private set
+    var webSearchEnabled by mutableStateOf(true)
+        private set
+    var customInstructions by mutableStateOf<List<String>>(emptyList())
+        private set
+    var memories by mutableStateOf<List<String>>(emptyList())
+        private set
+    var limitsIntroSeen by mutableStateOf(true)
+        private set
+    private var shortUsedTokens by mutableStateOf(0)
+    private var shortWindowResetAt by mutableStateOf(0L)
+    private var longUsedTokens by mutableStateOf(0)
+    private var longWindowResetAt by mutableStateOf(0L)
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        loaded = true
+        val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        useCustomApiKey = p.getBoolean("use_custom_api_key", false)
+        apiProvider = LorraineApiProvider.fromId(p.getString("api_provider", "groq"))
+        apiKey = p.getString("api_key", "").orEmpty()
+        customModel = p.getString("custom_model", "").orEmpty()
+        memoryEnabled = p.getBoolean("memory_enabled", true)
+        webSearchEnabled = p.getBoolean("web_search_enabled", true)
+        customInstructions = decodeStringList(p.getString("custom_instructions", "[]"))
+        memories = decodeStringList(p.getString("memories", "[]"))
+        limitsIntroSeen = p.getBoolean("limits_intro_seen_v192", false)
+        shortUsedTokens = p.getInt("short_used_tokens", 0).coerceAtLeast(0)
+        shortWindowResetAt = p.getLong("short_window_reset_at", 0L)
+        longUsedTokens = p.getInt("long_used_tokens", 0).coerceAtLeast(0)
+        longWindowResetAt = p.getLong("long_window_reset_at", 0L)
+        rolloverIfExpired(context, System.currentTimeMillis())
+    }
+
+    private fun rolloverIfExpired(context: Context, nowMs: Long) {
+        var changed = false
+        if (shortWindowResetAt > 0L && nowMs >= shortWindowResetAt) {
+            shortUsedTokens = 0
+            shortWindowResetAt = 0L
+            changed = true
+        }
+        if (longWindowResetAt > 0L && nowMs >= longWindowResetAt) {
+            longUsedTokens = 0
+            longWindowResetAt = 0L
+            changed = true
+        }
+        if (changed) {
+            prefs(context).edit()
+                .putInt("short_used_tokens", shortUsedTokens)
+                .putLong("short_window_reset_at", shortWindowResetAt)
+                .putInt("long_used_tokens", longUsedTokens)
+                .putLong("long_window_reset_at", longWindowResetAt)
+                .apply()
+        }
+    }
+
+    fun updateUseCustomApiKey(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        useCustomApiKey = enabled
+        prefs(context).edit().putBoolean("use_custom_api_key", enabled).apply()
+    }
+
+    fun updateApiProvider(context: Context, provider: LorraineApiProvider) {
+        ensureLoaded(context)
+        apiProvider = provider
+        prefs(context).edit().putString("api_provider", provider.id).apply()
+    }
+
+    fun updateApiKey(context: Context, key: String) {
+        ensureLoaded(context)
+        apiKey = key.trim()
+        prefs(context).edit().putString("api_key", apiKey).apply()
+    }
+
+    fun updateCustomModel(context: Context, model: String) {
+        ensureLoaded(context)
+        customModel = model.trim()
+        prefs(context).edit().putString("custom_model", customModel).apply()
+    }
+
+    fun updateMemoryEnabled(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        memoryEnabled = enabled
+        prefs(context).edit().putBoolean("memory_enabled", enabled).apply()
+    }
+
+    fun updateWebSearchEnabled(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        webSearchEnabled = enabled
+        prefs(context).edit().putBoolean("web_search_enabled", enabled).apply()
+    }
+
+    fun addInstruction(context: Context, text: String) {
+        ensureLoaded(context)
+        val clean = text.trim().take(300)
+        if (clean.isEmpty()) return
+        customInstructions = (customInstructions + clean).distinct().take(30)
+        prefs(context).edit().putString("custom_instructions", encodeStringList(customInstructions)).apply()
+    }
+
+    fun removeInstruction(context: Context, index: Int) {
+        ensureLoaded(context)
+        if (index !in customInstructions.indices) return
+        customInstructions = customInstructions.filterIndexed { i, _ -> i != index }
+        prefs(context).edit().putString("custom_instructions", encodeStringList(customInstructions)).apply()
+    }
+
+    fun addMemory(context: Context, fact: String) {
+        ensureLoaded(context)
+        if (!memoryEnabled) return
+        val clean = fact.trim().take(240)
+        if (clean.length < 3) return
+        if (memories.any { it.equals(clean, ignoreCase = true) }) return
+        memories = (memories + clean).takeLast(60)
+        prefs(context).edit().putString("memories", encodeStringList(memories)).apply()
+    }
+
+    fun removeMemory(context: Context, index: Int) {
+        ensureLoaded(context)
+        if (index !in memories.indices) return
+        memories = memories.filterIndexed { i, _ -> i != index }
+        prefs(context).edit().putString("memories", encodeStringList(memories)).apply()
+    }
+
+    fun clearMemories(context: Context) {
+        ensureLoaded(context)
+        memories = emptyList()
+        prefs(context).edit().putString("memories", "[]").apply()
+    }
+
+    fun markLimitsIntroSeen(context: Context) {
+        ensureLoaded(context)
+        limitsIntroSeen = true
+        prefs(context).edit().putBoolean("limits_intro_seen_v192", true).apply()
+    }
+
+    fun isUsingOwnKey(): Boolean = useCustomApiKey && apiKey.isNotBlank()
+
+    fun estimateTokens(promptChars: Int, replyChars: Int, imageCount: Int = 0): Int {
+        val textTokens = ((promptChars + replyChars) / 3).coerceAtLeast(120)
+        return (textTokens + imageCount * 750).coerceAtLeast(120)
+    }
+
+    fun recordTokens(context: Context, tokens: Int) {
+        ensureLoaded(context)
+        if (isUsingOwnKey()) return
+        val add = tokens.coerceAtLeast(1)
+        val now = System.currentTimeMillis()
+        rolloverIfExpired(context, now)
+        if (shortWindowResetAt <= 0L) shortWindowResetAt = now + SHORT_WINDOW_MS
+        if (longWindowResetAt <= 0L) longWindowResetAt = now + LONG_WINDOW_MS
+        shortUsedTokens = (shortUsedTokens + add).coerceAtMost(SHORT_TOKEN_LIMIT)
+        longUsedTokens = (longUsedTokens + add).coerceAtMost(LONG_TOKEN_LIMIT)
+        prefs(context).edit()
+            .putInt("short_used_tokens", shortUsedTokens)
+            .putLong("short_window_reset_at", shortWindowResetAt)
+            .putInt("long_used_tokens", longUsedTokens)
+            .putLong("long_window_reset_at", longWindowResetAt)
+            .apply()
+    }
+
+    fun snapshot(context: Context, nowMs: Long = System.currentTimeMillis()): LorraineLimitsSnapshot {
+        ensureLoaded(context)
+        rolloverIfExpired(context, nowMs)
+        val shortReset = if (shortWindowResetAt > nowMs && shortUsedTokens > 0) (shortWindowResetAt - nowMs) else 0L
+        val longReset = if (longWindowResetAt > nowMs && longUsedTokens > 0) (longWindowResetAt - nowMs) else 0L
+        return LorraineLimitsSnapshot(
+            shortUsedTokens = shortUsedTokens,
+            shortLimitTokens = SHORT_TOKEN_LIMIT,
+            shortResetMs = shortReset,
+            longUsedTokens = longUsedTokens,
+            longLimitTokens = LONG_TOKEN_LIMIT,
+            longResetMs = longReset,
+            bypassedByOwnKey = isUsingOwnKey()
+        )
+    }
+
+    fun formatDuration(ms: Long, lang: String): String {
+        val totalMin = ((ms + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val days = totalMin / (24L * 60L)
+        val hours = (totalMin % (24L * 60L)) / 60L
+        val mins = totalMin % 60L
+        return when (lang) {
+            "ru" -> when {
+                days > 0 -> "${days} д ${hours} ч"
+                hours > 0 -> "${hours} ч ${mins} мин"
+                else -> "${mins} мин"
+            }
+            "kk" -> when {
+                days > 0 -> "${days} к ${hours} сағ"
+                hours > 0 -> "${hours} сағ ${mins} мин"
+                else -> "${mins} мин"
+            }
+            "uk" -> when {
+                days > 0 -> "${days} д ${hours} год"
+                hours > 0 -> "${hours} год ${mins} хв"
+                else -> "${mins} хв"
+            }
+            "de" -> when {
+                days > 0 -> "${days} T ${hours} Std"
+                hours > 0 -> "${hours} Std ${mins} Min"
+                else -> "${mins} Min"
+            }
+            "pl" -> when {
+                days > 0 -> "${days} d ${hours} godz"
+                hours > 0 -> "${hours} godz ${mins} min"
+                else -> "${mins} min"
+            }
+            else -> when {
+                days > 0 -> "${days}d ${hours}h"
+                hours > 0 -> "${hours}h ${mins}m"
+                else -> "${mins}m"
+            }
+        }
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun encodeStringList(list: List<String>): String = JSONArray(list).toString()
+
+    private fun decodeStringList(raw: String?): List<String> = runCatching {
+        val arr = JSONArray(raw ?: "[]")
+        List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    private fun encodeLongList(list: List<Long>): String = JSONArray(list).toString()
+
+    private fun decodeLongList(raw: String?): List<Long> = runCatching {
+        val arr = JSONArray(raw ?: "[]")
+        List(arr.length()) { arr.optLong(it, 0L) }.filter { it > 0L }
+    }.getOrDefault(emptyList())
+}

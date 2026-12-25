@@ -33,3 +33,16 @@ keystore.properties
 
 # Google Services (if any)
 # google-services.json
+
+# Private server connection & secrets
+.env
+*.env
+*.pem
+*.key
+id_ed25519*
+oracle*
+lorraine_endpoint*
+server_secrets*
+news_bot.py
+news.json
+news_media/

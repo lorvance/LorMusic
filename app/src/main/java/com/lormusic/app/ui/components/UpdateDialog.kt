@@ -54,7 +54,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private suspend fun translateChangelog(text: String, targetLang: String): String = withContext(Dispatchers.IO) {
+internal suspend fun translateChangelog(text: String, targetLang: String): String = withContext(Dispatchers.IO) {
     if (text.isBlank()) return@withContext text
     try {
         val token = "___LORMUSIC_BRAND___"
@@ -103,6 +103,55 @@ private suspend fun translateChangelog(text: String, targetLang: String): String
 }
 
 @Composable
+private fun ScallopedUpdateIcon(modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = Color(0xFF9AC5F4)
+    val deepBg = Color(0xFF5A95E5)
+    Box(modifier = modifier.size(62.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val baseR = size.minDimension * 0.42f
+            val amp = size.minDimension * 0.055f
+            val lobes = 8
+            val steps = 96
+            val path = androidx.compose.ui.graphics.Path()
+            for (i in 0..steps) {
+                val theta = (i.toFloat() / steps) * (2.0 * Math.PI)
+                val r = baseR + amp * kotlin.math.cos(lobes * theta).toFloat()
+                val x = cx + r * kotlin.math.cos(theta).toFloat()
+                val y = cy + r * kotlin.math.sin(theta).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            drawPath(path = path, color = deepBg.copy(alpha = 0.55f))
+            drawPath(
+                path = path,
+                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(
+                        androidx.compose.ui.graphics.lerp(primary, primaryContainer, 0.55f),
+                        primaryContainer
+                    )
+                )
+            )
+            val barW = size.width * 0.085f
+            val gap = size.width * 0.075f
+            val heights = listOf(size.height * 0.20f, size.height * 0.36f, size.height * 0.24f)
+            val startX = cx - barW * 1.5f - gap
+            heights.forEachIndexed { idx, h ->
+                val x = startX + idx * (barW + gap)
+                drawRoundRect(
+                    color = Color(0xFF0E1B2A),
+                    topLeft = androidx.compose.ui.geometry.Offset(x, cy - h / 2f),
+                    size = androidx.compose.ui.geometry.Size(barW, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun UpdateDialog(
     updateInfo: AppUpdateInfo,
     updateState: UpdateState,
@@ -113,7 +162,9 @@ fun UpdateDialog(
     hazeState: HazeState? = null,
     enableBlur: Boolean = true
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
+    val lang = appLanguage.contentLanguageCode
     val targetLang = when (appLanguage) {
         AppLanguage.KK -> "kk"
         AppLanguage.UK -> "uk"
@@ -127,27 +178,62 @@ fun UpdateDialog(
                 loc.startsWith("uk") -> "uk"
                 loc.startsWith("pl") -> "pl"
                 loc.startsWith("de") -> "de"
-                loc.startsWith("ru") || loc.startsWith("be") || loc.startsWith("kk") -> "ru"
+                loc.startsWith("kk") -> "kk"
+                loc.startsWith("ru") || loc.startsWith("be") -> "ru"
                 else -> null
             }
         }
     }
     val displayedChangelog by produceState(initialValue = updateInfo.changelog, updateInfo.changelog, targetLang) {
         if (targetLang != null) {
-            value = runCatching { translateChangelog(updateInfo.changelog, targetLang) }.getOrDefault(updateInfo.changelog)
+            val hasCyrillic = updateInfo.changelog.any { it in 'а'..'я' || it in 'А'..'Я' }
+            if (!(targetLang == "ru" && hasCyrillic)) {
+                value = runCatching { translateChangelog(updateInfo.changelog, targetLang) }.getOrDefault(updateInfo.changelog)
+            }
         }
     }
-    var isChangelogExpanded by remember { mutableStateOf(true) }
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (isChangelogExpanded) 180f else 0f,
-        label = "arrowRotation"
-    )
+
+    val sizeLabel = remember(updateInfo.size) {
+        val bytes = if (updateInfo.size > 0L) updateInfo.size else 23_400_000L
+        android.text.format.Formatter.formatShortFileSize(context, bytes)
+    }
+    val versionClean = updateInfo.versionName.removePrefix("v").removePrefix("V")
+    val newBadgeText = when (lang) {
+        "ru" -> "Новая"
+        "kk" -> "Жаңа"
+        "uk" -> "Нова"
+        "de" -> "Neu"
+        "pl" -> "Nowa"
+        else -> "New"
+    }
+    val changelogTitle = when (lang) {
+        "ru" -> "Список изменений"
+        "kk" -> "Өзгерістер тізімі"
+        "uk" -> "Список змін"
+        "de" -> "Änderungsprotokoll"
+        "pl" -> "Lista zmian"
+        else -> "Changelog"
+    }
+    val whatsNewLabel = when (lang) {
+        "ru" -> "Что нового в $versionClean:"
+        "kk" -> "$versionClean нұсқасындағы жаңалықтар:"
+        "uk" -> "Що нового у $versionClean:"
+        "de" -> "Neu in $versionClean:"
+        "pl" -> "Co nowego w $versionClean:"
+        else -> "What's new in $versionClean:"
+    }
+    val downloadAndInstallLabel = when (lang) {
+        "ru" -> "Скачать и установить ($sizeLabel)"
+        "kk" -> "Жүктеу және орнату ($sizeLabel)"
+        "uk" -> "Завантажити та встановити ($sizeLabel)"
+        "de" -> "Laden & installieren ($sizeLabel)"
+        "pl" -> "Pobierz i zainstaluj ($sizeLabel)"
+        else -> "Download & install ($sizeLabel)"
+    }
 
     FullWindowDialog(
         onDismissRequest = {
-            if (updateState !is UpdateState.Downloading) {
-                onDismiss()
-            }
+            if (updateState !is UpdateState.Downloading) onDismiss()
         },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -156,253 +242,261 @@ fun UpdateDialog(
             dismissOnClickOutside = false
         )
     ) {
-        val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-        val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-
-        val backdropColor = if (enableBlur) {
-            Color.Black.copy(alpha = 0.55f)
-        } else {
-            Color.Black.copy(alpha = 0.75f)
-        }
+        val colors = MaterialTheme.colorScheme
+        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        val sheetBg = if (enableBlur) colors.surfaceContainerLow.copy(alpha = 0.96f) else colors.surfaceContainerLow
+        val cardBg = colors.surfaceContainerHigh.copy(alpha = 0.72f)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backdropColor)
+                .background(Color.Black.copy(alpha = if (enableBlur) 0.56f else 0.76f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {
-                    if (updateState !is UpdateState.Downloading) {
-                        onDismiss()
-                    }
+                    if (updateState !is UpdateState.Downloading) onDismiss()
                 },
             contentAlignment = Alignment.BottomCenter
         ) {
-            Box(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                    .padding(bottom = LocalDialogBottomInset.current)
-                    .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 64.dp)
-                    .height(540.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(
-                        if (enableBlur) surfaceContainerHigh.copy(alpha = 0.96f)
-                        else surfaceContainerHigh
-                    )
-                    .border(
-                        1.dp,
-                        if (enableBlur) Color.White.copy(alpha = 0.18f)
-                        else outlineVariant.copy(alpha = 0.35f),
-                        RoundedCornerShape(28.dp)
-                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) {}
+                    ) {},
+                shape = sheetShape,
+                color = sheetBg,
+                border = androidx.compose.foundation.BorderStroke(
+                    width = 1.dp,
+                    color = colors.outlineVariant.copy(alpha = 0.25f)
+                )
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxWidth()
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 12.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .width(38.dp)
+                            .height(4.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                            .background(colors.onSurfaceVariant.copy(alpha = 0.38f))
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(26.dp)
+                        AppIconVectorPreview(
+                            option = com.lormusic.app.model.AppIconOption.REGULAR,
+                            size = 62.dp,
+                            cornerRadius = 16.dp
                         )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = strings.updateAvailable,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                            Text(
+                                text = "LorMusic",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface
+                            )
+                        }
                     }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.updateAvailable,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "v${updateInfo.versionName.removePrefix("v").removePrefix("V")}",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { isChangelogExpanded = !isChangelogExpanded }
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cardBg,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
+                                Text(
+                                    text = com.lormusic.app.BuildConfig.VERSION_NAME,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                                    ),
+                                    color = colors.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "→",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "v$versionClean",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onSurface
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colors.onSurface.copy(alpha = 0.12f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.NewReleases,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = newBadgeText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
-                                Text(
-                                    text = strings.changelogTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .rotate(arrowRotation)
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = isChangelogExpanded,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp)
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState())
-                            ) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    modifier = Modifier.padding(bottom = 10.dp)
-                                )
-                                MarkdownText(markdown = displayedChangelog)
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                when (updateState) {
-                    is UpdateState.Downloading -> {
-                        val progress = updateState.progress
-                        val downloadedMb = updateState.downloadedBytes / (1024f * 1024f)
-                        val totalMb = updateState.totalBytes / (1024f * 1024f)
-
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = colors.onSurface.copy(alpha = 0.10f)
                             ) {
                                 Text(
-                                    text = strings.downloadingUpdate,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = sizeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${(progress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            WavyProgressBar(progress = progress)
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            if (totalMb > 0.1f) {
-                                Text(
-                                    text = "%.1f / %.1f MB".format(downloadedMb, totalMb),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                         }
                     }
 
-                    is UpdateState.ReadyToInstall -> {
-                        Button(
-                            onClick = { onInstall(updateState.apkFile) },
-                            shape = RoundedCornerShape(20.dp),
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = cardBg,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(strings.installUpdate, style = MaterialTheme.typography.titleSmall)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = changelogTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onSurface
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = whatsNewLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 60.dp, max = 240.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                MarkdownText(
+                                    markdown = displayedChangelog,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
 
-                    else -> {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                    when (updateState) {
+                        is UpdateState.Downloading -> {
+                            val pct = (updateState.progress * 100f).toInt().coerceIn(0, 100)
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LinearProgressIndicator(
+                                    progress = { updateState.progress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                                    color = colors.primary,
+                                    trackColor = colors.onSurface.copy(alpha = 0.12f)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${strings.downloadingUpdate} $pct%",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                    if (updateState.totalBytes > 0L) {
+                                        Text(
+                                            text = "${android.text.format.Formatter.formatShortFileSize(context, updateState.downloadedBytes)} / ${android.text.format.Formatter.formatShortFileSize(context, updateState.totalBytes)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is UpdateState.ReadyToInstall -> {
+                            Button(
+                                onClick = { onInstall(updateState.apkFile) },
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth().height(54.dp)
+                            ) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(strings.installUpdate, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            ) {
+                                Text(strings.remindLater, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        else -> {
+                            if (updateState is UpdateState.Error) {
+                                Text(
+                                    text = updateState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.error,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Button(
                                 onClick = onDownload,
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth().height(54.dp)
                             ) {
-                                Text(strings.downloadUpdate, style = MaterialTheme.typography.titleSmall)
+                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(downloadAndInstallLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             }
-
-                            OutlinedButton(
+                            TextButton(
                                 onClick = onDismiss,
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
                             ) {
-                                Text(strings.remindLater, style = MaterialTheme.typography.titleSmall)
+                                Text(strings.remindLater, color = colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -410,7 +504,6 @@ fun UpdateDialog(
             }
         }
     }
-}
 }
 
 @Composable
