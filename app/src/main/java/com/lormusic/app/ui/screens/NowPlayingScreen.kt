@@ -215,7 +215,7 @@ fun NowPlayingScreen(
         Box(
             Modifier.matchParentSize()
                 .then(if (useLiquidGlass && isLiquidGlassSupported()) {
-                    Modifier.playerLayerBackdrop(playerChromeBackdrop)
+                    Modifier.playerLayerBackdrop(playerChromeBackdrop).hazeSource(playerChromeHaze)
                 } else Modifier.hazeSource(playerChromeHaze))
                 .background(MaterialTheme.colorScheme.background)
         ) {
@@ -226,7 +226,7 @@ fun NowPlayingScreen(
 
         }
 
-        Box(Modifier.fillMaxSize().beneath(lyricsWindow)) {
+        Box(Modifier.fillMaxSize().beneath(lyricsWindow).hazeSource(playerChromeHaze)) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -291,9 +291,29 @@ fun NowPlayingScreen(
                                     .padding(horizontal = 56.dp)
                             )
                         }
+                        var menuButtonBounds by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
+                        DisposableEffect(playerChromeHaze) {
+                            com.lormusic.app.ui.components.SongActionAnchor.playerHaze = playerChromeHaze
+                            onDispose {
+                                if (com.lormusic.app.ui.components.SongActionAnchor.playerHaze === playerChromeHaze) {
+                                    com.lormusic.app.ui.components.SongActionAnchor.playerHaze = null
+                                }
+                            }
+                        }
                         PlayerHeaderBubble(
-                            onClick = onOpenSongActions,
-                            modifier = Modifier.align(Alignment.CenterEnd),
+                            onClick = {
+                                com.lormusic.app.ui.components.SongActionAnchor.bounds = menuButtonBounds
+                                com.lormusic.app.ui.components.SongActionAnchor.playerHaze = playerChromeHaze
+                                onOpenSongActions()
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .onGloballyPositioned { coords ->
+                                    val r = coords.boundsInRoot()
+                                    menuButtonBounds = androidx.compose.ui.unit.IntRect(
+                                        r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()
+                                    )
+                                },
                             backdrops = playerGlassBackdrops,
                             hazeState = playerChromeHaze,
                             useLiquidGlass = useLiquidGlass,
@@ -402,20 +422,23 @@ fun NowPlayingScreen(
                                 )
                             }
                             Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = song.artist,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                        onOpenArtistProfile?.invoke(song.artist)
-                                    }
-                                    .padding(vertical = 2.dp)
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                com.lormusic.app.data.ExplicitBadge(song.id)
+                                Text(
+                                    text = song.artist,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                            onOpenArtistProfile?.invoke(song.artist)
+                                        }
+                                        .padding(vertical = 2.dp)
+                                )
+                            }
                         }
 
                         val isSavedAnywhere = isFavorite || playlists.any { pl -> pl.songs.any { it.id == song.id } }
@@ -439,7 +462,21 @@ fun NowPlayingScreen(
                     if (com.lormusic.app.service.autoMixActive) {
                         Text("AutoMix", style = MaterialTheme.typography.labelSmall, color = effectiveAccentColor)
                     }
-                    if (useSquigglySlider || classicSlider) {
+                    if (com.lormusic.app.ui.components.iosSlider) {
+                        com.lormusic.app.ui.components.IosProgressSlider(
+                            value = currentSliderValue,
+                            max = effectiveDuration.toFloat(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            onValueChange = {
+                                isDraggingSlider = true
+                                sliderDragValue = it
+                            },
+                            onValueChangeFinished = {
+                                onSeek(sliderDragValue.toLong())
+                                isDraggingSlider = false
+                            }
+                        )
+                    } else if (useSquigglySlider || classicSlider) {
                         SquigglySlider(
                             value = currentSliderValue,
                             valueRange = 0f..effectiveDuration.toFloat(),
@@ -514,8 +551,7 @@ fun NowPlayingScreen(
                             },
                             modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipPrevious,
+                            com.lormusic.app.ui.components.PlaybackSkipPrevIcon(
                                 contentDescription = strings.previousTrack,
                                 modifier = Modifier.size(34.dp)
                             )
@@ -536,8 +572,7 @@ fun NowPlayingScreen(
                             },
                             modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipNext,
+                            com.lormusic.app.ui.components.PlaybackSkipNextIcon(
                                 contentDescription = strings.nextTrack,
                                 modifier = Modifier.size(34.dp)
                             )
@@ -562,6 +597,12 @@ fun NowPlayingScreen(
                             )
                         }
                     }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    com.lormusic.app.ui.components.IosVolumeSlider(
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
 
                     Spacer(Modifier.height(6.dp))
 
@@ -717,12 +758,15 @@ fun NowPlayingScreen(
                 }
             }
         ) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                if (blurredCover && android.os.Build.VERSION.SDK_INT >= 31) {
-                    FadingArtwork(song, Modifier.matchParentSize().parallax((-26).dp, spare = 1.14f).blur(70.dp))
-                    Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background.copy(alpha = .48f)))
-                }
-                FullScreenLyricsLayout(
+            Box(Modifier.fillMaxSize()) {
+                LyricsScreen(
+                    speed = playbackSpeed,
+                    cover = { mod ->
+                        Box(mod) {
+                            SongArtwork(song.coverColorSeed, Modifier.fillMaxSize(), song.albumArtUri, song.uri, cornerRadius = 0.dp, large = true)
+                            com.lormusic.app.ui.components.AnimatedCover(song, isPlaying, Modifier.fillMaxSize())
+                        }
+                    },
                     song = song,
                     isPlaying = isPlaying,
                     positionMs = positionMs,
@@ -749,6 +793,7 @@ fun NowPlayingScreen(
                         onSeek(timestampMs)
                     },
                     onRefresh = onRefreshLyrics,
+                    onShown = {},
                     onTranslate = onTranslateLyrics,
                     onBackToCover = {
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -887,13 +932,16 @@ private fun AddToPlaylistOrFavoritesSheet(
                         maxLines = 1,
                         modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                     )
-                    Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.lormusic.app.data.ExplicitBadge(song.id)
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -1359,17 +1407,19 @@ private fun FullScreenLyricsLayout(
                         modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.lormusic.app.data.ExplicitBadge(song.id)
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 IconButton(onClick = onPrevious) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
+                    com.lormusic.app.ui.components.PlaybackSkipPrevIcon(
                         contentDescription = strings.previousTrack,
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(28.dp)
@@ -1381,8 +1431,7 @@ private fun FullScreenLyricsLayout(
                     size = 44.dp
                 )
                 IconButton(onClick = onNext) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                    com.lormusic.app.ui.components.PlaybackSkipNextIcon(
                         contentDescription = strings.nextTrack,
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(28.dp)
@@ -1609,7 +1658,7 @@ private fun FullScreenLyricsLayout(
                 val availableSources by com.lormusic.app.data.LyricsRepository.availableSources
 
                 LaunchedEffect(song.id) {
-                    com.lormusic.app.data.LyricsRepository.probeAvailableSources(song)
+                    com.lormusic.app.data.LyricsRepository.probeAvailableSources(context, song)
                 }
 
                 val activeDisplaySource = resolvedSource
@@ -2107,7 +2156,7 @@ private fun PlayerHeaderBubble(
 }
 
 @Composable
-private fun Modifier.lyricsGlassBubble(
+internal fun Modifier.lyricsGlassBubble(
     shape: androidx.compose.foundation.shape.CornerBasedShape,
     hazeState: HazeState,
     enableBlur: Boolean,

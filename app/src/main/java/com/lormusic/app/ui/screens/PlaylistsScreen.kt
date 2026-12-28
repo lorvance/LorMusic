@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 import com.lormusic.app.R
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -648,6 +649,10 @@ private fun PlaylistDetailContent(
     var detailHeaderHeightDp by remember { mutableStateOf(96.dp) }
     var showAddTracksDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showPublishDialog by remember { mutableStateOf(false) }
+    var publishingPublic by remember { mutableStateOf(false) }
+    val detailScope = rememberCoroutineScope()
+    val detailContext = LocalContext.current
     var pendingRemoval by remember(playlist.id) { mutableStateOf<Song?>(null) }
     var selectedSourceInfoSong by remember { mutableStateOf<Song?>(null) }
     val mixed = remember(playlist.songs) { playlist.songs.map { it.artist }.distinct().size > 1 }
@@ -814,6 +819,16 @@ private fun PlaylistDetailContent(
                     if (!playlist.isSystem) {
                         Spacer(Modifier.width(8.dp))
                         FilledTonalIconButton(
+                            onClick = { showPublishDialog = true },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.primary
+                            )
+                        ) {
+                            Icon(Icons.Filled.Public, contentDescription = com.lormusic.app.model.betaText("Сделать публичным", "Make public", "Зробити публічним", "Öffentlich machen", "Upublicznij"))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        FilledTonalIconButton(
                             onClick = { showAddTracksDialog = true },
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = colors.primaryContainer,
@@ -884,6 +899,26 @@ private fun PlaylistDetailContent(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
+                                    .clickable { showPublishDialog = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Public,
+                                    contentDescription = com.lormusic.app.model.betaText("Сделать публичным", "Make public", "Зробити публічним", "Öffentlich machen", "Upublicznij"),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
                                     .clickable { showAddTracksDialog = true },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -924,6 +959,140 @@ private fun PlaylistDetailContent(
     }
 
     val sourceSong = selectedSourceInfoSong
+    if (showPublishDialog) {
+        val onlineSongs = remember(playlist.songs) {
+            playlist.songs.filter { s ->
+                val u = s.uri.toString()
+                s.id.startsWith("yt_") || s.id.startsWith("sc_") ||
+                    u.startsWith("http://") || u.startsWith("https://") ||
+                    u.startsWith("yt://") || u.startsWith("sc://")
+            }
+        }
+        var pubName by remember(playlist.id) { mutableStateOf(playlist.name) }
+        var pubDesc by remember(playlist.id) { mutableStateOf("") }
+        val loginRequiredMsg = com.lormusic.app.model.betaText(
+            "Войдите в аккаунт LorMusic, чтобы публиковать плейлисты",
+            "Sign in to your LorMusic account to publish playlists",
+            "Увійдіть в акаунт LorMusic, щоб публікувати плейлисти",
+            "Melde dich bei LorMusic an, um Playlists zu veröffentlichen",
+            "Zaloguj się do konta LorMusic, aby publikować playlisty"
+        )
+        val publishedOkMsg = com.lormusic.app.model.betaText(
+            "Плейлист опубликован в «Публичные плейлисты»!",
+            "Playlist published to Public Playlists!",
+            "Плейлист опубліковано в «Публічні плейлисти»!",
+            "Playlist in Öffentlichen Playlists veröffentlicht!",
+            "Playlista opublikowana w Publicznych playlistach!"
+        )
+        com.lormusic.app.ui.components.BlurredAlertDialog(
+            onDismissRequest = { if (!publishingPublic) showPublishDialog = false },
+            title = {
+                Text(
+                    com.lormusic.app.model.betaText(
+                        "Сделать плейлист публичным",
+                        "Make playlist public",
+                        "Зробити плейлист публічним",
+                        "Playlist veröffentlichen",
+                        "Upublicznij playlistę"
+                    ),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onlineSongs.isEmpty()) {
+                        Text(
+                            com.lormusic.app.model.betaText(
+                                "В этом плейлисте нет онлайн-треков (YouTube Music / SoundCloud). Публичные плейлисты могут содержать только онлайн-треки, чтобы другие пользователи могли их слушать.",
+                                "This playlist has no online tracks (YouTube Music / SoundCloud). Public playlists can only include online tracks so other users can listen to them.",
+                                "У цьому плейлисті немає онлайн-треків (YouTube Music / SoundCloud). Публічні плейлисти можуть містити лише онлайн-треки, щоб інші користувачі могли їх слухати.",
+                                "Diese Playlist enthält keine Online-Titel (YouTube Music / SoundCloud). Öffentliche Playlists können nur Online-Titel enthalten.",
+                                "Ta playlista nie zawiera utworów online (YouTube Music / SoundCloud). Publiczne playlisty mogą zawierać tylko utwory online."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        val skippedLocal = playlist.songs.size - onlineSongs.size
+                        Text(
+                            text = if (skippedLocal > 0) {
+                                com.lormusic.app.model.betaText(
+                                    "Будет опубликовано онлайн-треков: ${onlineSongs.size} (локальных пропущено: $skippedLocal).",
+                                    "Online tracks to publish: ${onlineSongs.size} (local skipped: $skippedLocal).",
+                                    "Буде опубліковано онлайн-треків: ${onlineSongs.size} (локальних пропущено: $skippedLocal).",
+                                    "Online-Titel zum Veröffentlichen: ${onlineSongs.size} (lokal übersprungen: $skippedLocal).",
+                                    "Utwory online do publikacji: ${onlineSongs.size} (lokalne pominięte: $skippedLocal)."
+                                )
+                            } else {
+                                com.lormusic.app.model.betaText(
+                                    "Будет опубликовано треков: ${onlineSongs.size}. Плейлист появится в разделе «Публичные плейлисты» и в вашем профиле.",
+                                    "Tracks to publish: ${onlineSongs.size}. The playlist will appear in Public Playlists and on your profile.",
+                                    "Буде опубліковано треків: ${onlineSongs.size}. Плейлист з'явиться в розділі «Публічні плейлисти» та у вашому профілі.",
+                                    "Titel zum Veröffentlichen: ${onlineSongs.size}. Die Playlist erscheint in Öffentlichen Playlists und deinem Profil.",
+                                    "Utwory do publikacji: ${onlineSongs.size}. Playlista pojawi się w Publicznych playlistach i na Twoim profilu."
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = pubName,
+                            onValueChange = { pubName = it.take(64) },
+                            label = { Text(com.lormusic.app.model.betaText("Название", "Title", "Назва", "Titel", "Nazwa")) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = pubDesc,
+                            onValueChange = { pubDesc = it.take(180) },
+                            label = { Text(com.lormusic.app.model.betaText("Описание (необязательно)", "Description (optional)", "Опис (необов'язково)", "Beschreibung (optional)", "Opis (opcjonalnie)")) },
+                            maxLines = 2,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (onlineSongs.isNotEmpty()) {
+                    TextButton(
+                        enabled = !publishingPublic && pubName.trim().isNotEmpty(),
+                        onClick = {
+                            if (!com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                                android.widget.Toast.makeText(detailContext, loginRequiredMsg, android.widget.Toast.LENGTH_SHORT).show()
+                                return@TextButton
+                            }
+                            publishingPublic = true
+                            detailScope.launch {
+                                com.lormusic.app.data.LorAccountManager.createPublicPlaylist(
+                                    name = pubName.trim(),
+                                    description = pubDesc.trim(),
+                                    tracks = onlineSongs
+                                ).onSuccess {
+                                    android.widget.Toast.makeText(detailContext, publishedOkMsg, android.widget.Toast.LENGTH_LONG).show()
+                                    showPublishDialog = false
+                                }.onFailure { err ->
+                                    android.widget.Toast.makeText(detailContext, err.message ?: "Error", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                publishingPublic = false
+                            }
+                        }
+                    ) {
+                        Text(
+                            if (publishingPublic) "..." else com.lormusic.app.model.betaText("Опубликовать", "Publish", "Опублікувати", "Veröffentlichen", "Opublikuj"),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !publishingPublic, onClick = { showPublishDialog = false }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+
     if (sourceSong != null) {
         TrackSourceInfoDialog(
             song = sourceSong,

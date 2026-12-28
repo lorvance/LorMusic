@@ -1,0 +1,3 @@
+-keep class com.lormusic.llib.LlibClient { *; }
+-keep class com.lormusic.llib.LlibClient$* { *; }
+-keep class com.lormusic.llib.Llib* { *; }

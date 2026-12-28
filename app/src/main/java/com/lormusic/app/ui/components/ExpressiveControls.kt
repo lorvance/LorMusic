@@ -54,7 +54,7 @@ fun WavyPlayPauseButton(
 ) {
     val view = LocalView.current
 
-    val waveMorph by animateFloatAsState(
+    val waveMorphState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -64,7 +64,7 @@ fun WavyPlayPauseButton(
     )
 
     val infiniteTransition = rememberInfiniteTransition(label = "wavyButtonRotation")
-    val continuousAngle by infiniteTransition.animateFloat(
+    val continuousAngleState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -74,13 +74,13 @@ fun WavyPlayPauseButton(
         label = "shapeAngle"
     )
 
-    val iconMorph by animateFloatAsState(
+    val iconMorphState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "iconMorph"
     )
 
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPlaying) 1.02f else 1.0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "pressScale"
@@ -89,7 +89,11 @@ fun WavyPlayPauseButton(
     Box(
         modifier = modifier
             .size(size)
-            .scale(pressScale)
+            .graphicsLayer {
+                val s = pressScaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -99,7 +103,10 @@ fun WavyPlayPauseButton(
             },
         contentAlignment = Alignment.Center
     ) {
+        val playPath = remember { Path() }
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val waveMorph = waveMorphState.value
+            val iconMorph = iconMorphState.value
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val minDim = this.size.minDimension
@@ -107,7 +114,8 @@ fun WavyPlayPauseButton(
             val baseRadius = minDim * 0.445f
             val gentleWaveAmp = minDim * 0.0195f * waveMorph
 
-            rotate(degrees = continuousAngle * waveMorph, pivot = Offset(cx, cy)) {
+            val degrees = if (waveMorph > 0.001f) continuousAngleState.value * waveMorph else 0f
+            rotate(degrees = degrees, pivot = Offset(cx, cy)) {
                 val wavyPath = buildSmoothCookiePath(
                     cx = cx,
                     cy = cy,
@@ -121,7 +129,8 @@ fun WavyPlayPauseButton(
             if (iconMorph < 0.5f) {
                 val alpha = 1f - (iconMorph * 2f)
                 val triSize = minDim * 0.27f
-                val playPath = Path().apply {
+                playPath.reset()
+                playPath.apply {
                     moveTo(cx - triSize * 0.35f, cy - triSize * 0.52f)
                     lineTo(cx + triSize * 0.62f, cy)
                     lineTo(cx - triSize * 0.35f, cy + triSize * 0.52f)

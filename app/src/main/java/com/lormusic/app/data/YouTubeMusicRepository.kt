@@ -1050,31 +1050,22 @@ object YouTubeMusicRepository {
         if (!cookie.isNullOrBlank()) currentAuthCookie = cookie
 
         coroutineScope {
-            val hasAuth = hasValidAuthCookie(cookie)
-            val homeDef = if (hasAuth) async { fetchBrowseTracks("FEmusic_home", cookie, limit = 18) } else null
-            val likedDef = if (hasAuth) async { fetchBrowseTracks("FEmusic_liked_videos", cookie, limit = 16) } else null
-            val homeTracks = homeDef?.await() ?: emptyList()
-            val likedOrHistory = likedDef?.await() ?: emptyList()
-
-            if (homeTracks.isNotEmpty() || likedOrHistory.isNotEmpty()) {
-                val recs = homeTracks.ifEmpty { likedOrHistory }
-                val radio = likedOrHistory.ifEmpty { homeTracks.shuffled() }
-                return@coroutineScope recs to radio
-            }
-
+            // 100% own LorMusic recommendations & mixes based solely on the user's real LorMusic history/favorites (never YouTube Music account history).
             val topArtists = seedSongs
                 .map { it.artist.trim() }
                 .filter {
                     it.isNotBlank() &&
                         !it.equals("Неизвестный исполнитель", true) &&
                         !it.equals("<unknown>", true) &&
+                        !it.equals("YouTube Music", true) &&
+                        !it.equals("SoundCloud", true) &&
                         !it.equals("LorMusic Synth", true)
                 }
                 .distinct()
-                .take(3)
+                .take(4)
 
             val recQuery = if (topArtists.isNotEmpty()) {
-                topArtists.joinToString(" ")
+                topArtists.take(3).joinToString(" ")
             } else {
                 "Дайте танк Где Фантом Перемотка Молчат Дома"
             }
@@ -1108,20 +1099,15 @@ object YouTubeMusicRepository {
         val dynamicGenres = listOf(
             "Indie Pop Hits",
             "Synthwave Retrowave",
-            "Phonk Drift Mix",
             "Lo-Fi Beats Chill",
             "Deep House Vocal",
             "Alternative Rock Radio",
-            "Hip Hop Rap New",
+            "Acoustic Indie Mix",
             "Pop New Wave Hits"
         ).shuffled()
 
         val results = mutableListOf<Song>()
-
-        if (mood == WaveMood.FOR_YOU) {
-            val accountHome = fetchBrowseTracks("FEmusic_home", cookie, limit = 30)
-            results.addAll(accountHome)
-        }
+        // Build Flow strictly from the user's real LorMusic listening history & favorites (never YouTube Music cookie home feed).
 
         val mainQuery = when (mood) {
             WaveMood.FOR_YOU -> if (selectedArtists.isNotEmpty()) {

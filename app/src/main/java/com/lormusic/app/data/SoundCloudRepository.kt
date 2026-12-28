@@ -209,11 +209,11 @@ object SoundCloudRepository {
     }
 
     suspend fun fetchCharts(limit: Int = 30): List<Song> = withContext(Dispatchers.IO) {
-        val queries = listOf("phonk", "trending", "remix", "hip hop", "bass", "electronic", "rock")
+        val queries = listOf("indie pop", "alternative rock", "electronic", "lo-fi", "synthwave")
         val combined = mutableListOf<Song>()
         val seenIds = mutableSetOf<String>()
         for (q in queries) {
-            val results = searchSoundCloud(q, limit = 15)
+            val results = searchSoundCloud(q, limit = 10)
             for (song in results) {
                 if (seenIds.add(song.id)) {
                     combined.add(song)
@@ -224,8 +224,29 @@ object SoundCloudRepository {
         combined
     }
 
+    suspend fun fetchPersonalizedTracks(seedArtists: List<String>, limit: Int = 12): List<Song> = withContext(Dispatchers.IO) {
+        val cleanArtists = seedArtists.map { it.trim() }.filter { it.length >= 2 }.distinct().take(4)
+        val queries = if (cleanArtists.isNotEmpty()) cleanArtists else listOf("indie rock", "pop hits", "chill electronic")
+        val combined = mutableListOf<Song>()
+        val seenIds = mutableSetOf<String>()
+        val perQuery = (limit / queries.size.coerceAtLeast(1)).coerceIn(3, 6)
+        for (q in queries) {
+            val results = searchSoundCloud(q, limit = perQuery + 2)
+            var added = 0
+            for (song in results) {
+                if (seenIds.add(song.id)) {
+                    combined.add(song)
+                    added++
+                    if (added >= perQuery || combined.size >= limit) break
+                }
+            }
+            if (combined.size >= limit) break
+        }
+        combined
+    }
+
     suspend fun fetchTrending(limit: Int = 30): List<Song> = withContext(Dispatchers.IO) {
-        val queries = listOf("phonk", "dancehall", "trance", "reggae", "electronic")
+        val queries = listOf("indie", "alternative", "pop", "electronic", "chill")
         val combined = mutableListOf<Song>()
         val seenIds = mutableSetOf<String>()
         for (q in queries) {

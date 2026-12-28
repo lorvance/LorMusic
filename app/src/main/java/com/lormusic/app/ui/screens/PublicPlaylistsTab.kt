@@ -1,0 +1,742 @@
+package com.lormusic.app.ui.screens
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.lormusic.app.ui.components.LiquidWindow
+import com.lormusic.app.ui.components.beneath
+import com.lormusic.app.ui.components.rememberLiquidWindowState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lormusic.app.RemoteUrlImage
+import com.lormusic.app.data.LorAccountManager
+import com.lormusic.app.data.LorPublicPlaylist
+import com.lormusic.app.data.SoundCloudRepository
+import com.lormusic.app.data.YouTubeMusicRepository
+import com.lormusic.app.model.PlaybackContext
+import com.lormusic.app.model.PlaybackContextType
+import com.lormusic.app.model.Song
+import com.lormusic.app.model.betaText
+import com.lormusic.app.ui.components.BlurredAlertDialog
+import com.lormusic.app.ui.components.ColoredNicknameText
+import com.lormusic.app.ui.components.IosBackChevron
+import com.lormusic.app.ui.components.LocalBottomControlsHeight
+import com.lormusic.app.ui.components.LorUserBadgesRow
+import com.lormusic.app.ui.components.SongArtwork
+import com.lormusic.app.ui.components.appBackdropSource
+import com.lormusic.app.ui.components.liquidGlassBubble
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun YtPublicPlaylistsTab(
+    currentSong: Song?,
+    isPlaying: Boolean,
+    favoriteIds: Set<String>,
+    downloadingSongIds: Set<String>,
+    hazeState: HazeState,
+    enableBlur: Boolean = true,
+    useLiquidGlass: Boolean = false,
+    onPlayQueue: (List<Song>, Int, Boolean, PlaybackContext?) -> Unit,
+    onToggleFavorite: (Song) -> Unit,
+    onDownloadSong: (Song) -> Unit,
+    onSongMoreClick: (Song) -> Unit,
+    onOpenUserProfile: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    var playlists by remember { mutableStateOf<List<LorPublicPlaylist>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var selectedPlaylist by remember { mutableStateOf<LorPublicPlaylist?>(null) }
+    var lastSelectedPlaylist by remember { mutableStateOf<LorPublicPlaylist?>(null) }
+    if (selectedPlaylist != null) lastSelectedPlaylist = selectedPlaylist
+    var tappedCardBounds by remember { mutableStateOf<Rect?>(null) }
+    val plWindow = rememberLiquidWindowState(selectedPlaylist != null)
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var showAddTrackDialog by remember { mutableStateOf(false) }
+    var showUserSearch by remember { mutableStateOf(false) }
+
+    fun reload() {
+        scope.launch {
+            loading = true
+            val list = LorAccountManager.fetchPublicPlaylists()
+            playlists = list
+            selectedPlaylist = selectedPlaylist?.let { cur -> list.firstOrNull { it.id == cur.id } }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { reload() }
+
+    if (showUserSearch) {
+        LorUserSearchDialog(
+            onOpenUser = onOpenUserProfile,
+            onDismiss = { showUserSearch = false }
+        )
+    }
+
+    if (showCreateDialog) {
+        var name by remember { mutableStateOf("") }
+        var desc by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        BlurredAlertDialog(
+            onDismissRequest = { if (!busy) showCreateDialog = false },
+            title = { Text(betaText("Новый публичный плейлист", "New public playlist", "Новий публічний плейлист", "Neue öffentliche Playlist", "Nowa publiczna playlista"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(betaText("Название", "Title", "Назва", "Titel", "Nazwa")) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = desc,
+                        onValueChange = { desc = it },
+                        label = { Text(betaText("Описание (необязательно)", "Description (optional)", "Опис (необов'язково)", "Beschreibung (optional)", "Opis (opcjonalnie)")) },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && name.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            LorAccountManager.createPublicPlaylist(name, desc).onSuccess { created ->
+                                playlists = listOf(created) + playlists
+                                selectedPlaylist = created
+                                showCreateDialog = false
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: com.lormusic.app.model.lText("Ошибка", "Error", "Помилка", "Fehler", "Błąd"), Toast.LENGTH_SHORT).show()
+                            }
+                            busy = false
+                        }
+                    }
+                ) {
+                    Text(betaText("Создать", "Create", "Створити", "Erstellen", "Utwórz"), fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showCreateDialog = false }) {
+                    Text(betaText("Отмена", "Cancel", "Скасувати", "Abbrechen", "Anuluj"))
+                }
+            }
+        )
+    }
+
+    if (showAddTrackDialog && selectedPlaylist != null) {
+        val targetPl = selectedPlaylist!!
+        var searchQuery by remember { mutableStateOf("") }
+        var searchResults by remember { mutableStateOf<List<Song>>(emptyList()) }
+        var searching by remember { mutableStateOf(false) }
+
+        LaunchedEffect(searchQuery) {
+            val q = searchQuery.trim()
+            if (q.length < 2) {
+                searchResults = emptyList()
+                return@LaunchedEffect
+            }
+            searching = true
+            kotlinx.coroutines.delay(320)
+            searchResults = withContext(Dispatchers.IO) {
+                val yt = async { runCatching { YouTubeMusicRepository.searchYtMusic(q, 10) }.getOrDefault(emptyList()) }
+                val sc = async { runCatching { SoundCloudRepository.searchSoundCloud(q, 8) }.getOrDefault(emptyList()) }
+                val a = yt.await()
+                val b = sc.await()
+                val merged = mutableListOf<Song>()
+                val maxLen = maxOf(a.size, b.size)
+                for (i in 0 until maxLen) {
+                    if (i < a.size) merged.add(a[i])
+                    if (i < b.size) merged.add(b[i])
+                }
+                merged.distinctBy { it.id }
+            }
+            searching = false
+        }
+
+        BlurredAlertDialog(
+            onDismissRequest = { showAddTrackDialog = false },
+            title = { Text(betaText("Добавить трек (YT / SC)", "Add track (YT / SC)", "Додати трек (YT / SC)", "Titel hinzufügen (YT / SC)", "Dodaj utwór (YT / SC)"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(betaText("Поиск песен...", "Search songs...", "Пошук пісень...", "Songs suchen...", "Szukaj utworów...")) },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Filled.Search, null) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (searching) {
+                        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 280.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(searchResults, key = { it.id }) { s ->
+                                val already = targetPl.tracks.any { it.id == s.id }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.surfaceContainerHigh)
+                                        .clickable(enabled = !already) {
+                                            scope.launch {
+                                                LorAccountManager.addTrackToPublicPlaylist(targetPl.id, s).onSuccess { updated ->
+                                                    selectedPlaylist = updated
+                                                    playlists = playlists.map { if (it.id == updated.id) updated else it }
+                                                    Toast.makeText(context, com.lormusic.app.model.lText("Добавлено: ${s.title}", "Added: ${s.title}", "Додано: ${s.title}", "Hinzugefügt: ${s.title}", "Dodano: ${s.title}"), Toast.LENGTH_SHORT).show()
+                                                }.onFailure { err ->
+                                                    Toast.makeText(context, err.message ?: com.lormusic.app.model.lText("Ошибка", "Error", "Помилка", "Fehler", "Błąd"), Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                        .padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    SongArtwork(
+                                        seed = s.coverColorSeed,
+                                        albumArtUri = s.albumArtUri,
+                                        songUri = s.uri,
+                                        cornerRadius = 8.dp,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                        Text(
+                                            text = "${if (s.isRemoteSc || s.id.startsWith("sc_")) "SoundCloud" else "YouTube"} • ${s.artist}",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 11.sp,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (already) Icons.Filled.Check else Icons.Filled.Add,
+                                        contentDescription = null,
+                                        tint = if (already) colors.primary else colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAddTrackDialog = false }) { Text(betaText("Готово", "Done", "Готово", "Fertig", "Gotowe")) }
+            }
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .beneath(plWindow)
+                .background(colors.background)
+                .hazeSource(hazeState)
+                .appBackdropSource()
+        ) {
+            if (loading) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (playlists.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(top = statusBarTop + 96.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Filled.Public, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(44.dp))
+                    Text(
+                        text = betaText("Публичных плейлистов пока нет", "No public playlists yet", "Публічних плейлистів поки немає", "Noch keine öffentlichen Playlists", "Brak publicznych playlist"),
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = statusBarTop + 76.dp,
+                        bottom = LocalBottomControlsHeight.current + 20.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(playlists, key = { it.id }) { pl ->
+                        var itemBounds by remember(pl.id) { mutableStateOf<Rect?>(null) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { itemBounds = it.boundsInRoot() }
+                                .clip(RoundedCornerShape(22.dp))
+                                .clickable {
+                                    tappedCardBounds = itemBounds
+                                    selectedPlaylist = pl
+                                },
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(colors.surfaceContainerHigh)
+                            ) {
+                                if (pl.coverUrl.isNotBlank()) {
+                                    RemoteUrlImage(
+                                        url = pl.coverUrl,
+                                        contentDescription = pl.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize().background(colors.primaryContainer.copy(alpha = 0.65f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Filled.QueueMusic, null, tint = colors.onPrimaryContainer, modifier = Modifier.size(44.dp))
+                                    }
+                                }
+                                if (pl.tracks.isNotEmpty()) {
+                                    Surface(
+                                        onClick = {
+                                            onPlayQueue(pl.tracks, 0, false, PlaybackContext(PlaybackContextType.PLAYLIST, pl.name))
+                                        },
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.56f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(10.dp)
+                                            .size(40.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = colors.onSurface
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.clickable { onOpenUserProfile(pl.ownerId) }
+                                ) {
+                                    ColoredNicknameText(
+                                        name = pl.authorNickname,
+                                        colorStart = pl.authorNickColorStart,
+                                        colorEnd = pl.authorNickColorEnd,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (pl.authorBadges.isNotEmpty()) {
+                                        LorUserBadgesRow(badges = pl.authorBadges, compact = true, centered = false, emblemSize = 12.dp)
+                                    }
+                                }
+                                Text(
+                                    text = "${pl.trackCount} ${betaText("треков", "tracks", "треків", "Titel", "utworów")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top header for grid
+        if (selectedPlaylist == null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .liquidGlassBubble(CircleShape, hazeState, enableBlur, useLiquidGlass)
+                        .clip(CircleShape)
+                        .clickable { showUserSearch = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.PersonSearch, null, tint = colors.onSurface)
+                }
+                Box(
+                    modifier = Modifier
+                        .height(46.dp)
+                        .liquidGlassBubble(RoundedCornerShape(23.dp), hazeState, enableBlur, useLiquidGlass)
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = betaText("Публичные плейлисты", "Public Playlists", "Публічні плейлисти", "Öffentliche Playlists", "Publiczne playlisty"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = colors.onSurface
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .liquidGlassBubble(CircleShape, hazeState, enableBlur, useLiquidGlass)
+                        .clip(CircleShape)
+                        .clickable {
+                            if (LorAccountManager.isLoggedIn) {
+                                showCreateDialog = true
+                            } else {
+                                Toast.makeText(context, "Sign in to LorMusic", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = colors.onSurface)
+                }
+            }
+        }
+
+        // 1:1 local-playlist LiquidWindow expanding from tapped card
+        LiquidWindow(
+            state = plWindow,
+            open = selectedPlaylist != null,
+            origin = tappedCardBounds,
+            onBack = { selectedPlaylist = null }
+        ) {
+            val active = selectedPlaylist ?: lastSelectedPlaylist ?: return@LiquidWindow
+            val isOwner = LorAccountManager.currentUser?.id == active.ownerId
+            Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = statusBarTop + 76.dp,
+                        bottom = LocalBottomControlsHeight.current + 20.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "pub_pl_meta") {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = colors.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.clickable { onOpenUserProfile(active.ownerId) }
+                                ) {
+                                    if (active.authorAvatarUrl.isNotBlank()) {
+                                        RemoteUrlImage(
+                                            url = active.authorAvatarUrl,
+                                            contentDescription = active.authorNickname,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(32.dp).clip(CircleShape)
+                                        )
+                                    } else {
+                                        IdenticonAvatar(identiconId = active.authorIdenticonId, size = 32.dp)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            ColoredNicknameText(
+                                                name = active.authorNickname,
+                                                colorStart = active.authorNickColorStart,
+                                                colorEnd = active.authorNickColorEnd,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            if (active.authorBadges.isNotEmpty()) {
+                                                LorUserBadgesRow(badges = active.authorBadges, compact = true, centered = false, emblemSize = 14.dp)
+                                            }
+                                        }
+                                        if (active.authorUsername.isNotBlank()) {
+                                            Text("@${active.authorUsername}", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                                        }
+                                    }
+                                    Text("${active.tracks.size} ${betaText("треков", "tracks", "треків", "Titel", "utworów")}", fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                }
+                                if (active.description.isNotBlank()) {
+                                    Text(active.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (active.tracks.isNotEmpty()) {
+                                        Button(
+                                            onClick = { onPlayQueue(active.tracks, 0, false, PlaybackContext(PlaybackContextType.PLAYLIST, active.name)) },
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) {
+                                            Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(betaText("Слушать", "Play", "Слухати", "Abspielen", "Odtwórz"))
+                                        }
+                                    }
+                                    if (isOwner) {
+                                        OutlinedButton(
+                                            onClick = { showAddTrackDialog = true },
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(betaText("Добавить трек", "Add track", "Додати трек", "Titel hinzufügen", "Dodaj utwór"))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (active.tracks.isEmpty()) {
+                        item(key = "pub_pl_empty") {
+                            Text(
+                                text = betaText("В этом плейлисте пока нет треков", "No tracks in this playlist yet", "У цьому плейлисті поки немає треків", "Noch keine Titel in dieser Playlist", "Brak utworów w tej playliście"),
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    } else {
+                        itemsIndexed(active.tracks, key = { idx, s -> "${s.id}_$idx" }) { idx, s ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    YtSongRowWithDownload(
+                                        song = s,
+                                        isCurrentSong = currentSong?.id == s.id,
+                                        isPlaying = isPlaying,
+                                        isFavorite = favoriteIds.contains(s.id),
+                                        isDownloading = downloadingSongIds.contains(s.id),
+                                        onClick = { onPlayQueue(active.tracks, idx, false, PlaybackContext(PlaybackContextType.PLAYLIST, active.name)) },
+                                        onToggleFavorite = { onToggleFavorite(s) },
+                                        onDownload = { onDownloadSong(s) },
+                                        onMoreClick = { onSongMoreClick(s) }
+                                    )
+                                }
+                                if (isOwner) {
+                                    IconButton(onClick = {
+                                        scope.launch {
+                                            LorAccountManager.removeTrackFromPublicPlaylist(active.id, s.id).onSuccess { updated ->
+                                                selectedPlaylist = updated
+                                                playlists = playlists.map { if (it.id == updated.id) updated else it }
+                                            }
+                                        }
+                                    }) {
+                                        Icon(Icons.Filled.RemoveCircleOutline, null, tint = colors.error.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Detail floating header
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .liquidGlassBubble(CircleShape, hazeState, enableBlur, useLiquidGlass)
+                            .clip(CircleShape)
+                            .clickable { selectedPlaylist = null },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IosBackChevron(color = colors.onSurface)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(46.dp)
+                            .liquidGlassBubble(RoundedCornerShape(23.dp), hazeState, enableBlur, useLiquidGlass)
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = active.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = colors.onSurface
+                        )
+                    }
+                    if (isOwner) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .liquidGlassBubble(CircleShape, hazeState, enableBlur, useLiquidGlass)
+                                .clip(CircleShape)
+                                .clickable {
+                                    scope.launch {
+                                        if (LorAccountManager.deletePublicPlaylist(active.id)) {
+                                            playlists = playlists.filterNot { it.id == active.id }
+                                            selectedPlaylist = null
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = colors.error)
+                        }
+                    } else {
+                        Spacer(Modifier.size(46.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CraftPlaylistProgressDialog(
+    seedSongs: List<Song>,
+    onCrafted: (String, List<Song>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var progress by remember { mutableFloatStateOf(0.08f) }
+    val statusLabel = betaText("Крафтим плейлист...", "Crafting playlist...", "Крафтимо плейлист...", "Erstelle Playlist...", "Tworzenie playlisty...")
+    val fallbackYou = betaText("тебя", "you", "тебе", "dich", "Ciebie")
+    val playlistPrefix = betaText("Плейлист для", "Playlist for", "Плейлист для", "Playlist für", "Playlista dla")
+
+    LaunchedEffect(Unit) {
+        val nick = LorAccountManager.currentUser?.displayName?.ifBlank { fallbackYou } ?: fallbackYou
+        val playlistName = "$playlistPrefix \"$nick\""
+        val crafted = withContext(Dispatchers.IO) {
+            val result = mutableListOf<Song>()
+            val seen = mutableSetOf<String>()
+            val seeds = seedSongs.filter { !it.isLocal }.distinctBy { it.id }
+            val artists = seeds.map { it.artist.trim() }
+                .filter { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+                .distinct()
+                .shuffled()
+                .take(5)
+            val queries = if (artists.isNotEmpty()) {
+                artists.map { "$it top songs" }
+            } else {
+                listOf("popular music hits", "chill electronic mix", "indie pop mix", "best tracks")
+            }
+            // Start with up to 6 recent/recommended favorites so taste matches immediately
+            seeds.shuffled().take(6).forEach { s ->
+                if (seen.add(s.id)) result.add(s)
+            }
+            queries.forEachIndexed { idx, q ->
+                withContext(Dispatchers.Main) {
+                    progress = (0.18f + 0.72f * ((idx + 1).toFloat() / queries.size)).coerceIn(0.1f, 0.92f)
+                }
+                val yt = runCatching { YouTubeMusicRepository.searchYtMusic(q, 8) }.getOrDefault(emptyList())
+                val sc = runCatching { SoundCloudRepository.searchSoundCloud(q, 4) }.getOrDefault(emptyList())
+                (yt + sc).shuffled().forEach { s ->
+                    if (result.size < 25 && seen.add(s.id)) {
+                        result.add(s)
+                    }
+                }
+            }
+            if (result.size < 25) {
+                seeds.forEach { s ->
+                    if (result.size < 25 && seen.add(s.id)) result.add(s)
+                }
+            }
+            result.take(25)
+        }
+        progress = 1f
+        kotlinx.coroutines.delay(220)
+        onCrafted(playlistName, crafted)
+    }
+
+    BlurredAlertDialog(
+        onDismissRequest = {},
+        title = { Text(statusLabel, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = betaText(
+                        "Подбираем 25 треков на основе твоих прослушиваний и рекомендаций...",
+                        "Picking 25 tracks based on your listening history and recommendations...",
+                        "Підбираємо 25 треків на основі твоїх прослуховувань і рекомендацій...",
+                        "Wir wählen 25 Titel basierend auf deinem Hörverlauf...",
+                        "Dobieramy 25 utworów na podstawie Twoich odsłuchań..."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                )
+            }
+        },
+        confirmButton = {}
+    )
+}

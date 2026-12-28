@@ -1,0 +1,348 @@
+package com.lormusic.llib
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+/**
+ * Official LLIB (LorMusic Library) client for third-party LorMusic forks.
+ *
+ * Exposes ONLY official LorMusic server features with strict typing and server-side enforcement.
+ * Forks cannot invoke arbitrary endpoints, inject custom Lorraine system prompts, or store custom data.
+ */
+object LlibClient {
+    const val VERSION: String = LlibTransport.VERSION
+
+    fun init(forkKey: String, forkName: String) {
+        LlibTransport.configure(forkKey, forkName)
+    }
+
+    fun setSessionToken(token: String) {
+        LlibTransport.bearerToken = token.trim()
+    }
+
+    fun getSessionToken(): String = LlibTransport.bearerToken
+
+    fun clearSession() {
+        LlibTransport.bearerToken = ""
+    }
+
+    val auth = AuthApi()
+    val playlists = PublicPlaylistsApi()
+    val news = NewsApi()
+    val lorraine = LorraineApi()
+    val emojis = EmojiStoreApi()
+
+    class AuthApi internal constructor() {
+        suspend fun loginEmail(login: String, password: String): Result<Pair<String, LlibUser>> =
+            LlibTransport.postJson(
+                "/auth/login",
+                JSONObject().put("login", login.trim()).put("password", password)
+            ).map { res ->
+                val tok = res.getString("token")
+                LlibTransport.bearerToken = tok
+                tok to parseUser(res.getJSONObject("user"))
+            }
+
+        suspend fun sendEmailCode(email: String, purpose: String = "register"): Result<Unit> =
+            LlibTransport.postJson(
+                "/auth/email/send-code",
+                JSONObject().put("email", email.trim()).put("purpose", purpose)
+            ).map {}
+
+        suspend fun verifyEmailCode(email: String, code: String, purpose: String = "register"): Result<String> =
+            LlibTransport.postJson(
+                "/auth/email/verify-code",
+                JSONObject().put("email", email.trim()).put("code", code.trim()).put("purpose", purpose)
+            ).map { it.getString("verify_token") }
+
+        suspend fun registerEmail(email: String, verifyToken: String, password: String): Result<Pair<String, LlibUser>> =
+            LlibTransport.postJson(
+                "/auth/email/register",
+                JSONObject().put("email", email.trim()).put("verify_token", verifyToken).put("password", password)
+            ).map { res ->
+                val tok = res.getString("token")
+                LlibTransport.bearerToken = tok
+                tok to parseUser(res.getJSONObject("user"))
+            }
+
+        suspend fun logout(): Result<Unit> =
+            LlibTransport.postJson("/auth/logout", JSONObject(), auth = true).also {
+                LlibTransport.bearerToken = ""
+            }.map {}
+
+        suspend fun me(): Result<LlibUser> =
+            LlibTransport.getJson("/auth/me", auth = true).map { parseUser(it.getJSONObject("user")) }
+
+        suspend fun updateProfile(
+            nickname: String? = null,
+            username: String? = null,
+            bio: String? = null,
+            nickColorStart: String? = null,
+            nickColorEnd: String? = null,
+            profileBgStart: String? = null,
+            profileBgEnd: String? = null
+        ): Result<LlibUser> {
+            val body = JSONObject()
+            nickname?.let { body.put("nickname", it.trim().take(40)) }
+            username?.let { body.put("username", it.trim().take(30)) }
+            bio?.let { body.put("bio", it.trim().take(200)) }
+            nickColorStart?.let { body.put("nick_color_start", it.trim()) }
+            nickColorEnd?.let { body.put("nick_color_end", it.trim()) }
+            profileBgStart?.let { body.put("profile_bg_start", it.trim()) }
+            profileBgEnd?.let { body.put("profile_bg_end", it.trim()) }
+            return LlibTransport.postJson("/auth/profile", body, auth = true).map { parseUser(it.getJSONObject("user")) }
+        }
+
+        suspend fun setFavoriteTrack(track: LlibFavTrack?): Result<Unit> {
+            val body = JSONObject()
+            if (track != null) {
+                body.put(
+                    "track",
+                    JSONObject()
+                        .put("id", track.id)
+                        .put("title", track.title)
+                        .put("artist", track.artist)
+                        .put("album", track.album)
+                        .put("duration_ms", track.durationMs)
+                        .put("uri", track.uri)
+                        .put("album_art_uri", track.albumArtUri ?: "")
+                        .put("is_remote_yt", track.isRemoteYt)
+                        .put("is_remote_sc", track.isRemoteSc)
+                )
+            } else {
+                body.put("track", JSONObject.NULL)
+            }
+            return LlibTransport.postJson("/auth/favorite-track", body, auth = true).map {}
+        }
+
+        suspend fun devices(): Result<List<LlibDevice>> =
+            LlibTransport.getJson("/auth/sessions", auth = true).map { res ->
+                val arr = res.optJSONArray("sessions") ?: JSONArray()
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    LlibDevice(
+                        id = o.optString("id"),
+                        deviceName = o.optString("device_name", "Device"),
+                        platform = o.optString("platform", "android"),
+                        lastActive = o.optLong("last_active", 0L),
+                        isCurrent = o.optBoolean("is_current", false)
+                    )
+                }
+            }
+
+        suspend fun revokeDevice(sessionId: String): Result<Unit> =
+            LlibTransport.postJson("/auth/sessions/revoke", JSONObject().put("session_id", sessionId), auth = true).map {}
+
+        suspend fun publicProfile(userId: String): Result<LlibUser> =
+            LlibTransport.getJson("/auth/public-profile?user_id=${enc(userId)}", auth = true)
+                .map { parseUser(it.getJSONObject("user")) }
+
+        suspend fun searchUsers(query: String): Result<List<LlibUser>> =
+            LlibTransport.getJson("/auth/users/search?q=${enc(query.trim())}", auth = true).map { res ->
+                val arr = res.optJSONArray("users") ?: JSONArray()
+                List(arr.length()) { parseUser(arr.getJSONObject(it)) }
+            }
+    }
+
+    class PublicPlaylistsApi internal constructor() {
+        suspend fun list(): Result<List<LlibPublicPlaylist>> =
+            LlibTransport.getJson("/playlists/public", auth = true).map { res ->
+                val arr = res.optJSONArray("playlists") ?: JSONArray()
+                List(arr.length()) { parsePlaylist(arr.getJSONObject(it)) }
+            }
+
+        suspend fun create(name: String, description: String = "", tracks: List<LlibTrack> = emptyList()): Result<LlibPublicPlaylist> {
+            val arr = JSONArray()
+            tracks.forEach { arr.put(encodeTrack(it)) }
+            val body = JSONObject().put("name", name.trim()).put("description", description.trim()).put("tracks", arr)
+            return LlibTransport.postJson("/playlists/public", body, auth = true).map { parsePlaylist(it.getJSONObject("playlist")) }
+        }
+
+        suspend fun addTrack(playlistId: String, track: LlibTrack): Result<LlibPublicPlaylist> =
+            LlibTransport.postJson(
+                "/playlists/public/add-track",
+                JSONObject().put("playlist_id", playlistId).put("track", encodeTrack(track)),
+                auth = true
+            ).map { parsePlaylist(it.getJSONObject("playlist")) }
+
+        suspend fun removeTrack(playlistId: String, trackId: String): Result<LlibPublicPlaylist> =
+            LlibTransport.postJson(
+                "/playlists/public/remove-track",
+                JSONObject().put("playlist_id", playlistId).put("track_id", trackId),
+                auth = true
+            ).map { parsePlaylist(it.getJSONObject("playlist")) }
+
+        suspend fun delete(playlistId: String): Result<Unit> =
+            LlibTransport.postJson("/playlists/public/delete", JSONObject().put("playlist_id", playlistId), auth = true).map {}
+    }
+
+    class NewsApi internal constructor() {
+        suspend fun listNews(): Result<List<LlibNewsEntry>> =
+            LlibTransport.getJson("/news").map { res ->
+                val arr = res.optJSONArray("items") ?: JSONArray()
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    val imgs = o.optJSONArray("images") ?: JSONArray()
+                    LlibNewsEntry(
+                        id = o.optString("id"),
+                        title = o.optString("title"),
+                        body = o.optString("body"),
+                        dateIso = o.optString("date"),
+                        images = List(imgs.length()) { LlibTransport.fullUrl(imgs.optString(it)) }
+                    )
+                }
+            }
+
+        suspend fun listComments(postId: String): Result<List<LlibComment>> =
+            LlibTransport.getJson("/news/comments?post_id=${enc(postId)}", auth = true).map { res ->
+                val arr = res.optJSONArray("comments") ?: JSONArray()
+                List(arr.length()) { parseComment(arr.getJSONObject(it), postId) }
+            }
+
+        suspend fun postComment(postId: String, text: String): Result<LlibComment> =
+            LlibTransport.postJson(
+                "/news/comments",
+                JSONObject().put("post_id", postId).put("text", text.trim().take(500)),
+                auth = true
+            ).map { parseComment(it.getJSONObject("comment"), postId) }
+
+        suspend fun deleteComment(commentId: String): Result<Unit> =
+            LlibTransport.postJson("/news/comments/delete", JSONObject().put("comment_id", commentId), auth = true).map {}
+    }
+
+    class LorraineApi internal constructor() {
+        /**
+         * Official Lorraine chat endpoint. Custom system prompts are intentionally NOT supported.
+         */
+        suspend fun chat(
+            messages: List<LlibChatMessage>,
+            reasoningLevel: LlibReasoningLevel = LlibReasoningLevel.MEDIUM
+        ): Result<String> {
+            val arr = JSONArray()
+            messages.filter { it.role == "user" || it.role == "assistant" }.takeLast(12).forEach { m ->
+                arr.put(JSONObject().put("role", m.role).put("content", m.content.take(4000)))
+            }
+            val body = JSONObject()
+                .put("messages", arr)
+                .put("max_tokens", reasoningLevel.maxTokens)
+                .put("reasoning_effort", reasoningLevel.id)
+            return LlibTransport.postJson("/v1/chat/completions", body, auth = true).map { res ->
+                res.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+            }
+        }
+
+        suspend fun resetLimit(): Result<Int> =
+            LlibTransport.postJson("/auth/lorraine/reset-limit", JSONObject(), auth = true).map { it.optInt("limit_resets", 0) }
+    }
+
+    class EmojiStoreApi internal constructor() {
+        suspend fun listPacks(): Result<List<LlibEmojiPack>> =
+            LlibTransport.getJson("/emojis").map { res ->
+                val arr = res.optJSONArray("packs") ?: JSONArray()
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    LlibEmojiPack(
+                        id = o.optString("id"),
+                        name = o.optString("name"),
+                        sizeBytes = o.optLong("size_bytes", 0L),
+                        downloadUrl = LlibTransport.fullUrl(o.optString("url"))
+                    )
+                }
+            }
+    }
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    private fun parseUser(o: JSONObject): LlibUser {
+        val bArr = o.optJSONArray("badges") ?: JSONArray()
+        val ft = o.optJSONObject("favorite_track")?.let {
+            val id = it.optString("id")
+            if (id.isBlank()) null else LlibFavTrack(
+                id = id,
+                title = it.optString("title"),
+                artist = it.optString("artist"),
+                album = it.optString("album", "LorMusic"),
+                durationMs = it.optLong("duration_ms", 0L),
+                uri = it.optString("uri"),
+                albumArtUri = it.optString("album_art_uri").takeIf { u -> u.isNotBlank() && u != "null" },
+                isRemoteYt = it.optBoolean("is_remote_yt", id.startsWith("yt_")),
+                isRemoteSc = it.optBoolean("is_remote_sc", id.startsWith("sc_"))
+            )
+        }
+        return LlibUser(
+            id = o.optString("id"),
+            publicId = o.optInt("public_id", 0),
+            email = o.optString("email"),
+            nickname = o.optString("nickname"),
+            username = o.optString("username"),
+            bio = o.optString("bio"),
+            avatarUrl = o.optString("avatar_url"),
+            bannerUrl = o.optString("banner_url"),
+            badges = List(bArr.length()) { bArr.optString(it) }.filter { it.isNotBlank() },
+            nickColorStart = o.optString("nick_color_start"),
+            nickColorEnd = o.optString("nick_color_end"),
+            profileBgStart = o.optString("profile_bg_start"),
+            profileBgEnd = o.optString("profile_bg_end"),
+            limitResets = o.optInt("limit_resets", 0),
+            favoriteTrack = ft
+        )
+    }
+
+    private fun encodeTrack(t: LlibTrack): JSONObject = JSONObject()
+        .put("id", t.id)
+        .put("title", t.title)
+        .put("artist", t.artist)
+        .put("album", t.album)
+        .put("duration_ms", t.durationMs)
+        .put("uri", t.uri)
+        .put("album_art_uri", t.albumArtUri ?: "")
+        .put("is_remote_yt", t.isRemoteYt)
+        .put("is_remote_sc", t.isRemoteSc)
+
+    private fun parseTrack(o: JSONObject): LlibTrack {
+        val id = o.optString("id")
+        return LlibTrack(
+            id = id,
+            title = o.optString("title"),
+            artist = o.optString("artist"),
+            album = o.optString("album", "LorMusic"),
+            durationMs = o.optLong("duration_ms", 0L),
+            uri = o.optString("uri"),
+            albumArtUri = o.optString("album_art_uri").takeIf { it.isNotBlank() && it != "null" },
+            isRemoteYt = o.optBoolean("is_remote_yt", id.startsWith("yt_")),
+            isRemoteSc = o.optBoolean("is_remote_sc", id.startsWith("sc_"))
+        )
+    }
+
+    private fun parsePlaylist(o: JSONObject): LlibPublicPlaylist {
+        val bArr = o.optJSONArray("owner_badges") ?: JSONArray()
+        val tArr = o.optJSONArray("tracks") ?: JSONArray()
+        val tracks = List(tArr.length()) { parseTrack(tArr.getJSONObject(it)) }
+        return LlibPublicPlaylist(
+            id = o.optString("id"),
+            name = o.optString("name"),
+            description = o.optString("description"),
+            ownerId = o.optString("owner_id"),
+            ownerName = o.optString("owner_name").ifBlank { o.optString("owner_username", "LorMusic") },
+            ownerUsername = o.optString("owner_username"),
+            ownerBadges = List(bArr.length()) { bArr.optString(it) }.filter { it.isNotBlank() },
+            tracks = tracks,
+            trackCount = o.optInt("track_count", tracks.size)
+        )
+    }
+
+    private fun parseComment(o: JSONObject, postId: String): LlibComment {
+        val bArr = o.optJSONArray("badges") ?: JSONArray()
+        return LlibComment(
+            id = o.optString("id"),
+            postId = o.optString("post_id", postId),
+            userId = o.optString("user_id"),
+            nickname = o.optString("nickname"),
+            username = o.optString("username"),
+            badges = List(bArr.length()) { bArr.optString(it) }.filter { it.isNotBlank() },
+            text = o.optString("text"),
+            createdAt = o.optLong("created_at", 0L)
+        )
+    }
+}

@@ -2,6 +2,8 @@
 
 package com.lormusic.app
 
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.lormusic.app.ui.components.BlurredAlertDialog as AlertDialog
 import android.Manifest
 import android.app.Activity
@@ -19,7 +21,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -66,6 +70,7 @@ import com.lormusic.app.ui.theme.LorMusicTheme
 import com.lormusic.app.viewmodel.PlayerViewModel
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -77,7 +82,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.lormusic.app.data.LorAccountManager.load(this)
+        com.lormusic.app.data.ExplicitLyricsDetector.load(this)
+        com.lormusic.app.ui.components.PlayerButtonStyleStore.ensureLoaded(this)
+        handleAccountDeepLink(intent)
+        if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+            lifecycleScope.launch {
+                com.lormusic.app.data.LorAccountManager.refreshMe(this@MainActivity)
+                com.lormusic.app.data.LorCloudSync.pullAchievements(this@MainActivity)
+                if (com.lormusic.app.data.LorCloudSync.pullLibrary(this@MainActivity)) {
+                    playerViewModel.reloadSyncedLibrary()
+                }
+            }
+        }
         com.lormusic.app.data.AppUpdateNotifier.schedule(this)
+        com.lormusic.app.data.NewsUpdateNotifier.schedule(this)
         if (intent?.getBooleanExtra(com.lormusic.app.data.AppUpdateNotifier.EXTRA_OPEN_UPDATE, false) == true) {
             playerViewModel.checkForUpdates(silent = false)
         }
@@ -106,8 +125,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleAccountDeepLink(intent)
         if (intent.getBooleanExtra(com.lormusic.app.data.AppUpdateNotifier.EXTRA_OPEN_UPDATE, false)) {
             playerViewModel.checkForUpdates(silent = false)
+        }
+    }
+
+    private fun handleAccountDeepLink(intent: android.content.Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "lormusic" && uri.host == "auth") {
+            lifecycleScope.launch {
+                val ok = com.lormusic.app.data.LorAccountManager.handleOAuthCallback(this@MainActivity, uri)
+                if (ok) {
+                    com.lormusic.app.data.LorCloudSync.pullAchievements(this@MainActivity)
+                    if (com.lormusic.app.data.LorCloudSync.pullLibrary(this@MainActivity)) {
+                        playerViewModel.reloadSyncedLibrary()
+                    }
+                }
+            }
         }
     }
 }
@@ -160,8 +195,18 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
     com.lormusic.app.ui.components.PlayerBetaPreferences()
     var showLorraine by rememberSaveable { mutableStateOf(false) }
     var lorraineButton by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var ytMusicButton by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var catalogBackProgress by remember { mutableFloatStateOf(0f) }
     var showUpdaterPreview by rememberSaveable { mutableStateOf(false) }
+    var replayOnboardingPreview by rememberSaveable { mutableStateOf(false) }
+    var showV110Welcome by remember { mutableStateOf(com.lormusic.app.data.LorAccountManager.shouldShowV110Welcome(context)) }
+    var showAccountAuthModal by remember { mutableStateOf(false) }
+    var showProfileEditor by remember { mutableStateOf(false) }
+    var showDevicesScreen by remember { mutableStateOf(false) }
+    var publicProfileUserId by remember { mutableStateOf<String?>(null) }
+    val accountSyncScope = rememberCoroutineScope()
     val lorraineWindow = com.lormusic.app.ui.components.rememberLiquidWindowState(showLorraine)
+    val profileEditorWindow = com.lormusic.app.ui.components.rememberLiquidWindowState(showProfileEditor)
     val updatePreviewWindow = com.lormusic.app.ui.components.rememberLiquidWindowState(showUpdaterPreview)
     var systemDocument by rememberSaveable { mutableStateOf<com.lormusic.app.ui.components.SystemDocument?>(null) }
     var restoreSystemCategory by rememberSaveable { mutableStateOf(false) }
@@ -323,6 +368,8 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
     val dialogOverlayHost = remember { com.lormusic.app.ui.components.DialogOverlayHost() }
 
     com.lormusic.app.ui.components.ModernGlassProviders(sourceKey=appBackdrop) {
+    SideEffect { com.lormusic.app.model.activeAppStrings = currentStrings }
+    com.lormusic.app.model.activeAppStrings = currentStrings
     CompositionLocalProvider(
         com.lormusic.app.ui.components.LocalNewYearMode provides newYearMode,
         com.lormusic.app.ui.components.LocalSnowMode provides snowMode,
@@ -368,15 +415,76 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                         isSoundCloudMode -> 2
                         else -> 0
                     }
+                    androidx.activity.compose.PredictiveBackHandler(
+                        enabled = isYtMusicMode && activeYtTab == YtMusicTab.HOME && !showProfileEditor && !showAccountAuthModal && publicProfileUserId == null
+                    ) { progressFlow ->
+                        try {
+                            progressFlow.collect { ev ->
+                                catalogBackProgress = ev.progress.coerceIn(0f, 1f)
+                            }
+                            catalogBackProgress = 0f
+                            playerViewModel.exitYtMusicMode()
+                            selectedTab = LorTab.LIBRARY
+                        } catch (_: kotlinx.coroutines.CancellationException) {
+                            catalogBackProgress = 0f
+                        }
+                    }
+                    val screenCfg = androidx.compose.ui.platform.LocalConfiguration.current
+                    val screenWPx = with(bottomDensity) { screenCfg.screenWidthDp.dp.toPx().coerceAtLeast(1f) }
+                    val screenHPx = with(bottomDensity) { screenCfg.screenHeightDp.dp.toPx().coerceAtLeast(1f) }
+                    val catalogOrigin = remember(ytMusicButton, screenWPx, screenHPx) {
+                        val b = ytMusicButton
+                        if (b != null) {
+                            androidx.compose.ui.graphics.TransformOrigin(
+                                (b.center.x / screenWPx).coerceIn(0.08f, 0.92f),
+                                (b.center.y / screenHPx).coerceIn(0.04f, 0.45f)
+                            )
+                        } else {
+                            androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.08f)
+                        }
+                    }
                     AnimatedContent(
                         targetState = topLevelMode,
                         transitionSpec = {
-                            (fadeIn(tween(260)) + scaleIn(initialScale = 0.97f, animationSpec = tween(260)))
-                                .togetherWith(fadeOut(tween(200)) + scaleOut(targetScale = 0.97f, animationSpec = tween(200)))
+                            val expandSpec = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.84f, stiffness = 260f)
+                            if (targetState == 1 || targetState == 2) {
+                                (fadeIn(tween(240)) +
+                                    scaleIn(initialScale = 0.22f, transformOrigin = catalogOrigin, animationSpec = expandSpec))
+                                    .togetherWith(fadeOut(tween(200)) + scaleOut(targetScale = 1.04f, animationSpec = tween(260)))
+                            } else {
+                                (fadeIn(tween(220)) + scaleIn(initialScale = 1.04f, animationSpec = tween(260)))
+                                    .togetherWith(
+                                        fadeOut(tween(220)) +
+                                            scaleOut(targetScale = 0.22f, transformOrigin = catalogOrigin, animationSpec = tween(280))
+                                    )
+                            }
                         },
                         modifier = Modifier.fillMaxSize(),
                         label = "modeSwitchTransition"
                     ) { mode ->
+                        val catalogCorner by transition.animateDp(transitionSpec = { tween(320) }, label = "catalogCorner") {
+                            if (it == androidx.compose.animation.EnterExitState.Visible) 0.dp else 40.dp
+                        }
+                        val isCatalogMode = mode == 1 || mode == 2
+                        Box(
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                if (isCatalogMode) {
+                                    val p = catalogBackProgress
+                                    if (p > 0.005f) {
+                                        transformOrigin = catalogOrigin
+                                        val s = (1f - 0.65f * p).coerceAtLeast(0.22f)
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = (1f - 0.45f * p).coerceIn(0.2f, 1f)
+                                        shape = RoundedCornerShape((42f * p).dp)
+                                        clip = true
+                                    } else if (catalogCorner.value > 0.5f) {
+                                        shape = RoundedCornerShape(catalogCorner)
+                                        clip = true
+                                    }
+                                }
+                            }
+                        ) {
                         when (mode) {
                             1 -> {
                                 YouTubeMusicScreen(
@@ -393,9 +501,9 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                     currentSong = currentSong,
                                     isPlaying = isPlaying,
                                     shuffleOn = shuffleOn,
-                                    favoriteIds = favoriteIds,
+                                    favoriteIds = playerViewModel.favoriteIds.value,
                                     playlists = playlists,
-                                    savedYtSongs = savedYtSongs,
+                                    savedYtSongs = (savedYtSongs + playerViewModel.savedScSongs.value).distinctBy { it.id },
                                     googleAccount = googleAccount,
                                     hazeState = hazeState,
                                     enableBlur = effectiveEnableBlur,
@@ -421,6 +529,16 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                     onCreatePlaylist = playerViewModel::createPlaylist,
                                     onDeletePlaylist = playerViewModel::deletePlaylist,
                                     onSongMoreClick = { songForActionsSheet = it },
+                                    onOpenLorProfile = {
+                                        if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                                            showProfileEditor = true
+                                        } else {
+                                            showAccountAuthModal = true
+                                        }
+                                    },
+                                    onOpenUserProfile = { uid ->
+                                        publicProfileUserId = uid
+                                    },
                                     onSwitchToLocal = {
                                         playerViewModel.exitYtMusicMode()
                                         selectedTab = LorTab.LIBRARY
@@ -564,7 +682,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                             onSongMoreClick = { songForActionsSheet = it },
                                             onOpenLorraine = { button -> lorraineButton = button; showLorraine = true },
                                             onOpenTagFix = { showTagFixSheet = true },
-                                            onOpenYtMusic = { playerViewModel.enterYtMusicMode() },
+                                            onOpenYtMusic = { btn -> ytMusicButton = btn; playerViewModel.enterYtMusicMode() },
                                             onOpenSoundCloud = { playerViewModel.enterSoundCloudMode() }
                                         )
 
@@ -609,7 +727,11 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                 onOpenNavigationSettings = {
                                                     openNavigationRequest = true
                                                     selectedTab = LorTab.SETTINGS
-                                                }
+                                                },
+                                                onOpenUserProfile = { uid -> publicProfileUserId = uid },
+                                                currentPlayingSongId = currentSong?.id,
+                                                isCurrentlyPlaying = isPlaying,
+                                                onPlayFavTrack = { fav -> playerViewModel.playProfileTrack(fav) }
                                             )
                                         }
 
@@ -675,6 +797,18 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                 onUnlockBetaTesterJokes = playerViewModel::unlockBetaTesterJokes,
                                                 onToggleBetaTesterJokes = playerViewModel::setBetaTesterJokes,
                                                 onOpenUpdaterPreview = { showUpdaterPreview = true },
+                                                onReplayOnboarding = { replayOnboardingPreview = true },
+                                                onOpenAccountAuth = { showAccountAuthModal = true },
+                                                onOpenProfileEditor = { showProfileEditor = true },
+                                                onOpenDevices = { showDevicesScreen = true },
+                                                onSyncLibraryNow = {
+                                                    accountSyncScope.launch {
+                                                        com.lormusic.app.data.LorCloudSync.pushLibrary(context)
+                                                        if (com.lormusic.app.data.LorCloudSync.pullLibrary(context)) {
+                                                            playerViewModel.reloadSyncedLibrary()
+                                                        }
+                                                    }
+                                                },
                                                 betaHideDividers = playerViewModel.betaHideDividers.value,
                                                 useAlbumArtGradient = playerViewModel.useAlbumArtGradient.value,
                                                 useMyWaveCoverGradient = playerViewModel.useMyWaveCoverGradient.value,
@@ -727,6 +861,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -894,7 +1029,9 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                 contentAlignment = Alignment.BottomCenter,
                                 label = "floatingTabBar"
                             ) { inline ->
-                                CompositionLocalProvider(
+                                SideEffect { com.lormusic.app.model.activeAppStrings = currentStrings }
+    com.lormusic.app.model.activeAppStrings = currentStrings
+    CompositionLocalProvider(
                                     LocalDockSharedScope provides this@SharedTransitionLayout,
                                     LocalDockVisibilityScope provides this@AnimatedContent
                                 ) {
@@ -1233,6 +1370,46 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                 onOpenSpeedDialog = {
                     songForActionsSheet = null
                     showSpeedDialog = true
+                },
+                onSetAsProfileTrack = {
+                    accountSyncScope.launch {
+                        val fav = com.lormusic.app.data.LorFavTrack(
+                            id = targetSong.id,
+                            title = targetSong.title,
+                            artist = targetSong.artist,
+                            album = targetSong.album,
+                            durationMs = targetSong.durationMs,
+                            uri = targetSong.uri,
+                            albumArtUri = targetSong.albumArtUri,
+                            isRemoteYt = targetSong.isRemoteYt || targetSong.id.startsWith("yt_") || targetSong.uri.startsWith("yt://"),
+                            isRemoteSc = targetSong.isRemoteSc || targetSong.id.startsWith("sc_") || targetSong.uri.startsWith("sc://")
+                        )
+                        com.lormusic.app.data.LorAccountManager.setFavoriteTrack(context, fav).onSuccess {
+                            android.widget.Toast.makeText(
+                                context,
+                                com.lormusic.app.model.lText(
+                                    "Трек «${targetSong.title}» добавлен в профиль",
+                                    "Track \"${targetSong.title}\" added to profile",
+                                    "Трек «${targetSong.title}» додано в профіль",
+                                    "Titel \"${targetSong.title}\" zum Profil hinzugefügt",
+                                    "Utwór \"${targetSong.title}\" dodany do profilu"
+                                ),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }.onFailure {
+                            android.widget.Toast.makeText(
+                                context,
+                                com.lormusic.app.model.lText(
+                                    "Не удалось добавить трек в профиль",
+                                    "Failed to add track to profile",
+                                    "Не вдалося додати трек у профіль",
+                                    "Titel konnte nicht zum Profil hinzugefügt werden",
+                                    "Nie udało się dodać utworu do profilu"
+                                ),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 }
             )
         }
@@ -1392,7 +1569,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
         }
 
         val isOnboardingCompleted by playerViewModel.isOnboardingCompleted
-        if (!isOnboardingCompleted) {
+        if (!isOnboardingCompleted || showV110Welcome || replayOnboardingPreview) {
             com.lormusic.app.ui.screens.OnboardingScreen(
                 themeMode = themeMode,
                 useDynamicColor = useDynamicColor,
@@ -1509,9 +1686,112 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                     )
                 },
                 onFinishOnboarding = { _ ->
+                    showV110Welcome = false
+                    replayOnboardingPreview = false
+                    com.lormusic.app.data.LorAccountManager.markV110WelcomeShown(context)
                     playerViewModel.setOnboardingCompleted(true)
+                    if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                        accountSyncScope.launch {
+                            if (com.lormusic.app.data.LorCloudSync.pullLibrary(context)) {
+                                playerViewModel.reloadSyncedLibrary()
+                            }
+                        }
+                    }
                 }
             )
+        }
+
+        if (showAccountAuthModal) {
+            BackHandler(enabled = true) { showAccountAuthModal = false }
+            com.lormusic.app.ui.screens.LorAuthFlowScreen(
+                initialStep = com.lormusic.app.ui.screens.LorAuthStep.RECOMMEND,
+                allowSkip = true,
+                onAuthenticated = {
+                    showAccountAuthModal = false
+                    accountSyncScope.launch {
+                        com.lormusic.app.data.LorCloudSync.pullAchievements(context)
+                        if (com.lormusic.app.data.LorCloudSync.pullLibrary(context)) {
+                            playerViewModel.reloadSyncedLibrary()
+                        }
+                    }
+                },
+                onSkip = { showAccountAuthModal = false }
+            )
+        }
+
+        run {
+            val screenCfgProf = androidx.compose.ui.platform.LocalConfiguration.current
+            val profDensity = LocalDensity.current
+            val topRightOrigin = remember(screenCfgProf.screenWidthDp) {
+                with(profDensity) {
+                    val w = screenCfgProf.screenWidthDp.dp.toPx()
+                    androidx.compose.ui.geometry.Rect(w - 62.dp.toPx(), 42.dp.toPx(), w - 16.dp.toPx(), 88.dp.toPx())
+                }
+            }
+            com.lormusic.app.ui.components.LiquidWindow(
+                state = profileEditorWindow,
+                open = showProfileEditor,
+                origin = topRightOrigin,
+                onBack = { showProfileEditor = false }
+            ) {
+                com.lormusic.app.ui.screens.LorProfileEditScreen(
+                    enableBlur = effectiveEnableBlur,
+                    useLiquidGlass = effectiveUseLiquidGlass,
+                    materialArrows = playerViewModel.materialArrows.value,
+                    currentPlayingSongId = currentSong?.id,
+                    isCurrentlyPlaying = isPlaying,
+                    onPlayFavTrack = { fav -> playerViewModel.playProfileTrack(fav) },
+                    onBack = { showProfileEditor = false },
+                    onLoggedOut = { showProfileEditor = false },
+                    onSyncNow = {
+                        accountSyncScope.launch {
+                            com.lormusic.app.data.LorCloudSync.pushLibrary(context)
+                            if (com.lormusic.app.data.LorCloudSync.pullLibrary(context)) {
+                                playerViewModel.reloadSyncedLibrary()
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
+        if (showDevicesScreen) {
+            var devicesBackProgress by remember { mutableFloatStateOf(0f) }
+            BackHandler(previewOverride = { devicesBackProgress = it }, enabled = true) { showDevicesScreen = false }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .backPreviewTransform { devicesBackProgress }
+            ) {
+                com.lormusic.app.ui.screens.LorDevicesScreen(
+                    enableBlur = effectiveEnableBlur,
+                    useLiquidGlass = effectiveUseLiquidGlass,
+                    materialArrows = playerViewModel.materialArrows.value,
+                    onBack = { showDevicesScreen = false },
+                    onCurrentRevoked = { showDevicesScreen = false }
+                )
+            }
+        }
+
+        publicProfileUserId?.let { targetUid ->
+            var pubProfileBackProgress by remember { mutableFloatStateOf(0f) }
+            BackHandler(previewOverride = { pubProfileBackProgress = it }, enabled = true) { publicProfileUserId = null }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .backPreviewTransform { pubProfileBackProgress }
+            ) {
+                com.lormusic.app.ui.screens.LorPublicProfileScreen(
+                    userId = targetUid,
+                    enableBlur = effectiveEnableBlur,
+                    useLiquidGlass = effectiveUseLiquidGlass,
+                    materialArrows = playerViewModel.materialArrows.value,
+                    currentPlayingSongId = currentSong?.id,
+                    isCurrentlyPlaying = isPlaying,
+                    onPlayFavTrack = { fav -> playerViewModel.playProfileTrack(fav) },
+                    onBack = { publicProfileUserId = null }
+                )
+            }
         }
 
         com.lormusic.app.ui.components.LiquidWindow(
@@ -1534,6 +1814,36 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                     openLorraineSettingsRequest = true
                     showLorraine = false
                     selectedTab = LorTab.SETTINGS
+                },
+                appVersion = BuildConfig.VERSION_NAME,
+                nowPlayingInfo = currentSong?.let {
+                    "${it.title} — ${it.artist} (${if (isPlaying) "playing" else "paused"})"
+                } ?: "Nothing playing",
+                onPlayChatTrack = { s -> playerViewModel.playSong(s) },
+                onDownloadChatTrack = playerViewModel::downloadYtSongWithTags,
+                downloadingSongIds = downloadingSongIds,
+                librarySummary = (playerViewModel.getRecentlyPlayedSongs() + allSongs)
+                    .distinctBy { it.id }
+                    .take(25)
+                    .joinToString("; ") { "${it.title} - ${it.artist}" },
+                playTrack = { query ->
+                    val q = query.trim()
+                    if (q.isBlank()) null else {
+                        val pool = (allSongs + savedYtSongs + playerViewModel.savedScSongs.value).distinctBy { it.id }
+                        val localMatch = pool.firstOrNull {
+                            it.title.contains(q, ignoreCase = true) ||
+                                it.artist.contains(q, ignoreCase = true) ||
+                                "${it.artist} ${it.title}".contains(q, ignoreCase = true)
+                        }
+                        val target = localMatch ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.lormusic.app.data.YouTubeMusicRepository.searchYtMusic(q, 5).firstOrNull()
+                                ?: com.lormusic.app.data.SoundCloudRepository.searchSoundCloud(q, 5).firstOrNull()
+                        }
+                        if (target != null) {
+                            playerViewModel.playSong(target)
+                            "${target.title} — ${target.artist}"
+                        } else null
+                    }
                 },
                 playlist = { artist ->
                     val search = artist.trim().replace("рамштайн", "rammstein", ignoreCase = true)

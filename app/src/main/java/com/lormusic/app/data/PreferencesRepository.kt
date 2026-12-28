@@ -354,9 +354,15 @@ class PreferencesRepository(context: Context) {
         val current = getRecentlyPlayedIds().toMutableList()
         current.remove(songId)
         current.add(0, songId)
-        val trimmed = current.take(40)
+        val trimmed = current.take(60)
         val arr = JSONArray()
         trimmed.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_RECENTLY_PLAYED, arr.toString()).apply()
+    }
+
+    fun saveRecentlyPlayedIds(ids: List<String>) {
+        val arr = JSONArray()
+        ids.distinct().take(60).forEach { arr.put(it) }
         prefs.edit().putString(KEY_RECENTLY_PLAYED, arr.toString()).apply()
     }
 
@@ -1114,7 +1120,7 @@ class PreferencesRepository(context: Context) {
         private const val KEY_LIBRARY_FILTER = "library_filter"
         private const val KEY_PLAYBACK_SPEED = "playback_speed"
         private const val KEY_LAST_SONG_ID = "last_played_song_id"
-        private const val KEY_RECENTLY_PLAYED = "recently_played_song_ids"
+        private const val KEY_RECENTLY_PLAYED = "lor_real_history_v3"
         private const val KEY_GOOGLE_NAME = "google_account_name"
         private const val KEY_GOOGLE_EMAIL = "google_account_email"
         private const val KEY_GOOGLE_AVATAR = "google_account_avatar"

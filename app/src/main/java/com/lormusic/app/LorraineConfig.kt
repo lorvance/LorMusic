@@ -1,6 +1,7 @@
 package com.lormusic.app
 
 import android.content.Context
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -94,6 +95,22 @@ data class LorraineLimitsSnapshot(
     val isLimited: Boolean get() = isHourlyExhausted || isThreeDayExhausted
 }
 
+enum class LorraineReasoningLevel(
+    val id: String,
+    val labelRu: String,
+    val descRu: String,
+    val maxTokens: Int
+) {
+    LOW("low", "Лёгкий", "Быстрые и краткие ответы", 900),
+    MEDIUM("medium", "Средний", "Баланс скорости и глубины", 1800),
+    HIGH("high", "Высокий", "Глубокий пошаговый анализ", 3200);
+
+    companion object {
+        fun fromId(raw: String?): LorraineReasoningLevel =
+            entries.firstOrNull { it.id == raw } ?: MEDIUM
+    }
+}
+
 object LorraineStore {
     const val SHORT_TOKEN_LIMIT = 40_000
     const val LONG_TOKEN_LIMIT = 150_000
@@ -102,6 +119,13 @@ object LorraineStore {
     private const val PREFS_NAME = "lorraine_config_v1"
 
     private var loaded = false
+    private var loadedAccountKey: String = ""
+
+    private fun currentAccountKey(): String =
+        com.lormusic.app.data.LorAccountManager.currentUser?.id?.takeIf { it.isNotBlank() } ?: "guest"
+
+    private fun limitKey(base: String, accountKey: String = currentAccountKey()): String =
+        "${base}_${accountKey}"
 
     var useCustomApiKey by mutableStateOf(false)
         private set
@@ -121,29 +145,104 @@ object LorraineStore {
         private set
     var limitsIntroSeen by mutableStateOf(true)
         private set
+    var reasoningLevel by mutableStateOf(LorraineReasoningLevel.MEDIUM)
+        private set
     private var shortUsedTokens by mutableStateOf(0)
     private var shortWindowResetAt by mutableStateOf(0L)
     private var longUsedTokens by mutableStateOf(0)
     private var longWindowResetAt by mutableStateOf(0L)
 
     fun ensureLoaded(context: Context) {
-        if (loaded) return
+        val accKey = currentAccountKey()
+        if (loaded && loadedAccountKey == accKey) return
+        val firstLoad = !loaded
         loaded = true
+        loadedAccountKey = accKey
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        useCustomApiKey = p.getBoolean("use_custom_api_key", false)
-        apiProvider = LorraineApiProvider.fromId(p.getString("api_provider", "groq"))
-        apiKey = p.getString("api_key", "").orEmpty()
-        customModel = p.getString("custom_model", "").orEmpty()
-        memoryEnabled = p.getBoolean("memory_enabled", true)
-        webSearchEnabled = p.getBoolean("web_search_enabled", true)
-        customInstructions = decodeStringList(p.getString("custom_instructions", "[]"))
-        memories = decodeStringList(p.getString("memories", "[]"))
-        limitsIntroSeen = p.getBoolean("limits_intro_seen_v192", false)
-        shortUsedTokens = p.getInt("short_used_tokens", 0).coerceAtLeast(0)
-        shortWindowResetAt = p.getLong("short_window_reset_at", 0L)
-        longUsedTokens = p.getInt("long_used_tokens", 0).coerceAtLeast(0)
-        longWindowResetAt = p.getLong("long_window_reset_at", 0L)
+        if (firstLoad) {
+            useCustomApiKey = p.getBoolean("use_custom_api_key", false)
+            apiProvider = LorraineApiProvider.fromId(p.getString("api_provider", "groq"))
+            apiKey = p.getString("api_key", "").orEmpty()
+            customModel = p.getString("custom_model", "").orEmpty()
+            memoryEnabled = p.getBoolean("memory_enabled", true)
+            webSearchEnabled = p.getBoolean("web_search_enabled", true)
+            customInstructions = decodeStringList(p.getString("custom_instructions", "[]"))
+            memories = decodeStringList(p.getString("memories", "[]"))
+            limitsIntroSeen = p.getBoolean("limits_intro_seen_v192", false)
+            reasoningLevel = LorraineReasoningLevel.fromId(p.getString("reasoning_level", "medium"))
+        }
+        shortUsedTokens = p.getInt(limitKey("short_used_tokens", accKey), 0).coerceAtLeast(0)
+        shortWindowResetAt = p.getLong(limitKey("short_window_reset_at", accKey), 0L)
+        longUsedTokens = p.getInt(limitKey("long_used_tokens", accKey), 0).coerceAtLeast(0)
+        longWindowResetAt = p.getLong(limitKey("long_window_reset_at", accKey), 0L)
         rolloverIfExpired(context, System.currentTimeMillis())
+    }
+
+    fun reloadForAccount(context: Context) {
+        loadedAccountKey = ""
+        ensureLoaded(context)
+    }
+
+    fun resetLimitsNow(context: Context) {
+        ensureLoaded(context)
+        shortUsedTokens = 0
+        shortWindowResetAt = 0L
+        longUsedTokens = 0
+        longWindowResetAt = 0L
+        persistLimits(context)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            com.lormusic.app.data.LorCloudSync.pushLorraineLimits(context)
+        }
+    }
+
+    private fun persistLimits(context: Context) {
+        val accKey = currentAccountKey()
+        prefs(context).edit()
+            .putInt(limitKey("short_used_tokens", accKey), shortUsedTokens)
+            .putLong(limitKey("short_window_reset_at", accKey), shortWindowResetAt)
+            .putInt(limitKey("long_used_tokens", accKey), longUsedTokens)
+            .putLong(limitKey("long_window_reset_at", accKey), longWindowResetAt)
+            .apply()
+    }
+
+    fun exportLimitsJson(context: Context): org.json.JSONObject {
+        ensureLoaded(context)
+        rolloverIfExpired(context, System.currentTimeMillis())
+        return org.json.JSONObject()
+            .put("short_used_tokens", shortUsedTokens)
+            .put("short_window_reset_at", shortWindowResetAt)
+            .put("long_used_tokens", longUsedTokens)
+            .put("long_window_reset_at", longWindowResetAt)
+    }
+
+    fun applyRemoteLimitsJson(context: Context, obj: org.json.JSONObject) {
+        ensureLoaded(context)
+        val now = System.currentTimeMillis()
+        rolloverIfExpired(context, now)
+        val rShortUsed = obj.optInt("short_used_tokens", 0).coerceIn(0, SHORT_TOKEN_LIMIT)
+        val rShortReset = obj.optLong("short_window_reset_at", 0L)
+        val rLongUsed = obj.optInt("long_used_tokens", 0).coerceIn(0, LONG_TOKEN_LIMIT)
+        val rLongReset = obj.optLong("long_window_reset_at", 0L)
+
+        if (rShortReset > now) {
+            if (shortWindowResetAt <= now) {
+                shortUsedTokens = rShortUsed
+                shortWindowResetAt = rShortReset
+            } else {
+                shortUsedTokens = maxOf(shortUsedTokens, rShortUsed)
+                shortWindowResetAt = maxOf(shortWindowResetAt, rShortReset)
+            }
+        }
+        if (rLongReset > now) {
+            if (longWindowResetAt <= now) {
+                longUsedTokens = rLongUsed
+                longWindowResetAt = rLongReset
+            } else {
+                longUsedTokens = maxOf(longUsedTokens, rLongUsed)
+                longWindowResetAt = maxOf(longWindowResetAt, rLongReset)
+            }
+        }
+        persistLimits(context)
     }
 
     private fun rolloverIfExpired(context: Context, nowMs: Long) {
@@ -159,12 +258,7 @@ object LorraineStore {
             changed = true
         }
         if (changed) {
-            prefs(context).edit()
-                .putInt("short_used_tokens", shortUsedTokens)
-                .putLong("short_window_reset_at", shortWindowResetAt)
-                .putInt("long_used_tokens", longUsedTokens)
-                .putLong("long_window_reset_at", longWindowResetAt)
-                .apply()
+            persistLimits(context)
         }
     }
 
@@ -248,6 +342,27 @@ object LorraineStore {
         prefs(context).edit().putBoolean("limits_intro_seen_v192", true).apply()
     }
 
+    fun updateReasoningLevel(context: Context, level: LorraineReasoningLevel) {
+        ensureLoaded(context)
+        reasoningLevel = level
+        prefs(context).edit().putString("reasoning_level", level.id).apply()
+    }
+
+    fun markChatInteraction(context: Context, onHome: Boolean) {
+        prefs(context).edit()
+            .putLong("last_chat_interaction_ms", System.currentTimeMillis())
+            .putBoolean("on_new_chat_home", onHome)
+            .apply()
+    }
+
+    fun shouldStartOnNewChatHome(context: Context): Boolean {
+        val p = prefs(context)
+        if (p.getBoolean("on_new_chat_home", false)) return true
+        val last = p.getLong("last_chat_interaction_ms", 0L)
+        if (last <= 0L) return false
+        return (System.currentTimeMillis() - last) >= 2L * 3_600_000L
+    }
+
     fun isUsingOwnKey(): Boolean = useCustomApiKey && apiKey.isNotBlank()
 
     fun estimateTokens(promptChars: Int, replyChars: Int, imageCount: Int = 0): Int {
@@ -265,12 +380,7 @@ object LorraineStore {
         if (longWindowResetAt <= 0L) longWindowResetAt = now + LONG_WINDOW_MS
         shortUsedTokens = (shortUsedTokens + add).coerceAtMost(SHORT_TOKEN_LIMIT)
         longUsedTokens = (longUsedTokens + add).coerceAtMost(LONG_TOKEN_LIMIT)
-        prefs(context).edit()
-            .putInt("short_used_tokens", shortUsedTokens)
-            .putLong("short_window_reset_at", shortWindowResetAt)
-            .putInt("long_used_tokens", longUsedTokens)
-            .putLong("long_window_reset_at", longWindowResetAt)
-            .apply()
+        persistLimits(context)
     }
 
     fun snapshot(context: Context, nowMs: Long = System.currentTimeMillis()): LorraineLimitsSnapshot {

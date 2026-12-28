@@ -1,5 +1,8 @@
 package com.lormusic.app.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class Song(
     val id: String,
     val title: String,
@@ -35,6 +38,7 @@ data class Song(
     }
 }
 
+@Immutable
 data class SongTagOverride(
     val songId: String,
     val title: String,
@@ -47,6 +51,7 @@ data class SongTagOverride(
     val customLyrics: String? = null
 )
 
+@Immutable
 data class TagFixProposal(
     val originalSong: Song,
     val proposedTitle: String,
@@ -60,18 +65,24 @@ data class TagFixProposal(
     val isSelected: Boolean = true
 )
 
+@Immutable
 data class LyricLine(
     val timeStampMs: Long = 0L,
     val content: String = "",
     val isTranslation: Boolean = false,
     val isInstrumental: Boolean = false,
-    val timedSpans: List<LyricSpan> = emptyList()
+    val timedSpans: List<LyricSpan> = emptyList(),
+    val endTimeMs: Long = 0L,
+    val second: Boolean = false,
+    val behind: LyricLine? = null
 )
 
+@Immutable
 data class LyricSpan(val start: Int, val end: Int, val timeMs: Long, val endTimeMs: Long? = null)
 
 const val HIDDEN_TRACKS_PLAYLIST_ID = "sys_hidden_tracks"
 
+@Immutable
 data class Playlist(
     val id: String,
     val name: String,

@@ -219,11 +219,10 @@ fun MiniPlayer(
                 },
                 modifier = Modifier.size(if (isLegacy) 36.dp else 34.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.SkipPrevious,
-                    contentDescription = strings.previousTrack,
+                PlaybackSkipPrevIcon(
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp)
+                    contentDescription = strings.previousTrack,
+                    modifier = Modifier.size(20.dp)
                 )
             }
             Spacer(Modifier.width(2.dp))
@@ -242,11 +241,10 @@ fun MiniPlayer(
                 },
                 modifier = Modifier.size(if (isLegacy) 36.dp else 34.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.SkipNext,
-                    contentDescription = strings.nextTrack,
+                PlaybackSkipNextIcon(
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp)
+                    contentDescription = strings.nextTrack,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

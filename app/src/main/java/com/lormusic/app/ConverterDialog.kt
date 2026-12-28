@@ -29,11 +29,11 @@ internal class ConversionJob(application: android.app.Application) : AndroidView
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { convertVideo(getApplication(), src, dest, tags, cover, format, bitrate) }
-                status = "Аудиофайл сохранён"
+                status = com.lormusic.app.model.lText("Аудиофайл сохранён", "Audio file saved", "Аудіофайл збережено", "Audiodatei gespeichert", "Plik audio zapisany")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                status = e.localizedMessage ?: "Ошибка конвертации"
+                status = e.localizedMessage ?: com.lormusic.app.model.lText("Ошибка конвертации", "Conversion error", "Помилка конвертації", "Konvertierungsfehler", "Błąd konwersji")
             } finally {
                 busy = false
             }
@@ -86,7 +86,7 @@ fun ConverterDialog(close: () -> Unit) {
                             Text(beta190Text("Битрейт", "Bitrate", "Бітрейт", "Bitrate", "Szybkość transmisji"))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(96, 160, 256).forEach { rate ->
-                                    FilterChip(bitrate == rate, { bitrate = rate }, { Text("$rate кбит/с") }, enabled = !busy)
+                                    FilterChip(bitrate == rate, { bitrate = rate }, { Text(com.lormusic.app.model.lText("$rate кбит/с", "$rate kbps", "$rate кбіт/с", "$rate kbit/s", "$rate kb/s")) }, enabled = !busy)
                                 }
                             }
                         }

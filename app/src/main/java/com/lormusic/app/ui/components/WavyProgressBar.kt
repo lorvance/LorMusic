@@ -34,7 +34,7 @@ fun WavyProgressBar(
     val waveLengthPx = with(density) { waveLength.toPx() }
 
     val infiniteTransition = rememberInfiniteTransition(label = "wavyProgressPhase")
-    val phase by infiniteTransition.animateFloat(
+    val phaseState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -43,12 +43,14 @@ fun WavyProgressBar(
         ),
         label = "phase"
     )
+    val path = androidx.compose.runtime.remember { Path() }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(28.dp)
     ) {
+        val phase = phaseState.value
         val width = size.width
         val centerY = size.height / 2f
         val clampedProgress = progress.coerceIn(0f, 1f)
@@ -65,7 +67,7 @@ fun WavyProgressBar(
         }
 
         if (activeWidth > 0f) {
-            val path = Path()
+            path.reset()
             path.moveTo(0f, centerY + sin(phase) * amplitudePx)
 
             var x = 0f

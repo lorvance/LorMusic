@@ -27,6 +27,7 @@ import com.lormusic.app.service.SharedPlayerHolder
 import com.lormusic.app.ui.components.ScTab
 import com.lormusic.app.ui.components.YtMusicTab
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -361,19 +362,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 loadLyricsFor(initialSong)
             }
 
-            val existingCookie = ytMusicCookie.value
-            if (!existingCookie.isNullOrBlank() && YouTubeMusicRepository.hasValidAuthCookie(existingCookie)) {
-                syncGoogleLibrary()
-            } else {
-                val cmCookie = runCatching {
-                    val cm = android.webkit.CookieManager.getInstance()
-                    com.lormusic.app.data.mergeYouTubeSessionCookies(
-                        cm.getCookie("https://music.youtube.com"), cm.getCookie("https://www.youtube.com"), cm.getCookie("https://youtube.com"))
-                }.getOrNull()
-                if (!cmCookie.isNullOrBlank() && YouTubeMusicRepository.hasValidAuthCookie(cmCookie)) {
-                    ytMusicCookie.value = cmCookie
-                    prefs.saveYtMusicCookie(cmCookie)
-                    syncGoogleLibrary()
+            // Listening history and library sync are now exclusively on LorMusic servers (LorCloudSync),
+            // never pulled from YouTube Music cookies.
+            if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                viewModelScope.launch {
+                    if (com.lormusic.app.data.LorCloudSync.pullLibrary(getApplication())) {
+                        reloadSyncedLibrary()
+                    }
                 }
             }
 
@@ -426,10 +421,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun getRecentlyPlayedSongs(): List<Song> {
-        if (googleAccount.value == null) {
-            return emptyList()
-        }
-        val pool = (savedYtSongs.value + ytRecommendations.value + ytMyWaveSongs.value)
+        val pool = (savedYtSongs.value + savedScSongs.value + ytRecommendations.value + ytMyWaveSongs.value + soundCloudCharts.value)
             .filterNot { isLegacyPreviewSong(it) || it.isLocal }
             .distinctBy { it.id }
             .associateBy { it.id }
@@ -446,14 +438,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun recordRecentlyPlayed(song: Song) {
-        if (!song.isLocal && (song.isRemoteYt || song.id.startsWith("yt_"))) {
+        val isYt = song.isRemoteYt || song.id.startsWith("yt_") || song.uri.startsWith("yt://")
+        val isSc = song.isRemoteSc || song.id.startsWith("sc_") || song.uri.startsWith("sc://")
+        if (!song.isLocal && (isYt || isSc)) {
             prefs.addRecentlyPlayedId(song.id)
             recentlyPlayedIds.value = prefs.getRecentlyPlayedIds()
-            val updatedSaved = (listOf(song) + savedYtSongs.value)
-                .distinctBy { it.id }
-                .take(60)
-            savedYtSongs.value = updatedSaved
-            prefs.saveYtSongs(updatedSaved)
+            if (isSc) {
+                val updatedSaved = (listOf(song) + savedScSongs.value)
+                    .distinctBy { it.id }
+                    .take(120)
+                savedScSongs.value = updatedSaved
+                prefs.saveScSongs(updatedSaved)
+            } else {
+                val updatedSaved = (listOf(song) + savedYtSongs.value)
+                    .distinctBy { it.id }
+                    .take(120)
+                savedYtSongs.value = updatedSaved
+                prefs.saveYtSongs(updatedSaved)
+            }
+            syncLibraryToCloud()
         }
     }
 
@@ -569,11 +572,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         activeYtTab.value = YtMusicTab.HOME
         if (googleAccount.value != null || YouTubeMusicRepository.hasValidAuthCookie(ytMusicCookie.value)) {
             syncGoogleLibrary()
-        } else {
-            ytRecommendations.value = emptyList()
-            ytRadioMixes.value = emptyList()
-            ytMyWaveSongs.value = emptyList()
-            ytSearchResults.value = emptyList()
+        }
+        if (ytRecommendations.value.isEmpty()) {
+            refreshYtHomeFeed()
         }
     }
 
@@ -602,30 +603,58 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectYtTab(tab: YtMusicTab) {
         activeYtTab.value = tab
-        if (tab == YtMusicTab.MY_WAVE &&
-            ytMyWaveSongs.value.isEmpty() &&
-            googleAccount.value != null &&
-            YouTubeMusicRepository.hasValidAuthCookie(ytMusicCookie.value)
-        ) {
+        if (tab == YtMusicTab.MY_WAVE && ytMyWaveSongs.value.isEmpty()) {
             refreshYtMyWave(null)
         }
     }
 
     fun refreshYtHomeFeed() {
         val cookie = ytMusicCookie.value
-        if (googleAccount.value == null) {
-            ytRecommendations.value = emptyList()
-            ytRadioMixes.value = emptyList()
-            return
-        }
         if (isLoadingYtFeed.value) return
         viewModelScope.launch {
             isLoadingYtFeed.value = true
-            val seedSongs = getRecentlyPlayedSongs() + allSongs.value.filter { favoriteIds.value.contains(it.id) }
-            val (recs, radioTracks) = YouTubeMusicRepository.loadPersonalizedHomeFeed(seedSongs, cookie)
-            ytRecommendations.value = recs
+            if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                if (com.lormusic.app.data.LorCloudSync.pullLibrary(getApplication())) {
+                    reloadSyncedLibrary()
+                }
+            }
+            val remoteFavSongs = (savedYtSongs.value + savedScSongs.value).filter {
+                ytFavoriteIds.value.contains(it.id) || scFavoriteIds.value.contains(it.id) || unifiedFavoriteIds.value.contains(it.id)
+            }
+            val seedSongs = (getRecentlyPlayedSongs() + remoteFavSongs + allSongs.value.filter { favoriteIds.value.contains(it.id) })
+                .distinctBy { it.id }
+            val seedArtists = seedSongs
+                .map { it.artist.trim() }
+                .filter {
+                    it.length >= 2 &&
+                        !it.equals("Неизвестный исполнитель", true) &&
+                        !it.equals("<unknown>", true) &&
+                        !it.equals("YouTube Music", true) &&
+                        !it.equals("SoundCloud", true) &&
+                        !it.equals("LorMusic Synth", true)
+                }
+                .distinct()
+            val ytDeferred = async(Dispatchers.IO) {
+                runCatching { YouTubeMusicRepository.loadPersonalizedHomeFeed(seedSongs, cookie) }
+                    .getOrDefault(emptyList<Song>() to emptyList())
+            }
+            val scDeferred = async(Dispatchers.IO) {
+                runCatching { SoundCloudRepository.fetchPersonalizedTracks(seedArtists, limit = 10) }.getOrDefault(emptyList())
+            }
+            val (ytRecs, radioTracks) = ytDeferred.await()
+            val scTracks = scDeferred.await()
+            // Interleave ~70% YouTube Music + ~30% personalized SoundCloud tracks
+            val merged = buildList {
+                var yi = 0
+                var si = 0
+                while (yi < ytRecs.size || si < scTracks.size) {
+                    repeat(2) { if (yi < ytRecs.size) add(ytRecs[yi++]) }
+                    if (si < scTracks.size) add(scTracks[si++])
+                }
+            }.distinctBy { it.id }
+            ytRecommendations.value = merged
             val mixes = buildList {
-                if (recs.isNotEmpty()) {
+                if (merged.isNotEmpty()) {
                     val mixLabel = when (effectiveAppLanguage) {
                         AppLanguage.EN -> "Mix for You"
                         AppLanguage.UK -> "Мікс для тебе"
@@ -633,17 +662,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         AppLanguage.PL -> "Miks dla Ciebie"
                         else -> "Микс для тебя"
                     }
-                    add(mixLabel to recs.take(10))
+                    add(mixLabel to merged.take(10))
                 }
-                if (radioTracks.isNotEmpty()) {
+                if (radioTracks.isNotEmpty() || scTracks.isNotEmpty()) {
                     val radioLabel = when (effectiveAppLanguage) {
-                        AppLanguage.EN -> "YouTube Music Radio"
-                        AppLanguage.UK -> "Радіо YouTube Music"
-                        AppLanguage.DE -> "YouTube-Music-Radio"
-                        AppLanguage.PL -> "Radio YouTube Music"
-                        else -> "Радио YouTube Music"
+                        AppLanguage.EN -> "LorMusic Radio"
+                        AppLanguage.UK -> "Радіо LorMusic"
+                        AppLanguage.DE -> "LorMusic-Radio"
+                        AppLanguage.PL -> "Radio LorMusic"
+                        else -> "Радио LorMusic"
                     }
-                    add(radioLabel to radioTracks.take(10))
+                    add(radioLabel to (radioTracks + scTracks.take(4)).distinctBy { it.id }.take(10))
                     val nightLabel = when (effectiveAppLanguage) {
                         AppLanguage.EN -> "Night Vibe"
                         AppLanguage.UK -> "Нічний вайб"
@@ -651,12 +680,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         AppLanguage.PL -> "Nocny klimat"
                         else -> "Ночной вайб"
                     }
-                    add(nightLabel to radioTracks.shuffled().take(8))
+                    add(nightLabel to (radioTracks + scTracks.take(4)).distinctBy { it.id }.shuffled().take(8))
                 }
             }
             ytRadioMixes.value = mixes
-            if (ytMyWaveSongs.value.isEmpty() && recs.isNotEmpty()) {
-                ytMyWaveSongs.value = (recs + radioTracks).distinctBy { it.id }.shuffled()
+            if (ytMyWaveSongs.value.isEmpty() && merged.isNotEmpty()) {
+                ytMyWaveSongs.value = (merged + radioTracks).distinctBy { it.id }.shuffled()
             }
             isLoadingYtFeed.value = false
         }
@@ -665,15 +694,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshYtMyWave(moodQuery: String?) {
         val cookie = ytMusicCookie.value
         viewModelScope.launch {
-            val seedSongs = getRecentlyPlayedSongs() + allSongs.value.filter { favoriteIds.value.contains(it.id) }
-            val wave = if (!moodQuery.isNullOrBlank()) {
-                val r1 = YouTubeMusicRepository.searchYtMusic(moodQuery, limit = 35, cookie = cookie)
-                val r2 = if (r1.size < 50) YouTubeMusicRepository.searchYtMusic("$moodQuery hits radio", limit = 35, cookie = cookie) else emptyList()
-                (r1 + r2).distinctBy { it.id }.take(50)
-            } else {
-                YouTubeMusicRepository.loadMyWaveTracks(seedSongs, YouTubeMusicRepository.WaveMood.FOR_YOU, cookie = cookie)
+            val remoteFavSongs = (savedYtSongs.value + savedScSongs.value).filter {
+                ytFavoriteIds.value.contains(it.id) || scFavoriteIds.value.contains(it.id) || unifiedFavoriteIds.value.contains(it.id)
             }
-            ytMyWaveSongs.value = wave.take(50)
+            val seedSongs = (getRecentlyPlayedSongs() + remoteFavSongs + allSongs.value.filter { favoriteIds.value.contains(it.id) })
+                .distinctBy { it.id }
+            val seedArtists = seedSongs
+                .map { it.artist.trim() }
+                .filter { it.length >= 2 && !it.equals("Неизвестный исполнитель", true) && !it.equals("<unknown>", true) }
+                .distinct()
+            val ytDeferred = async(Dispatchers.IO) {
+                runCatching {
+                    if (!moodQuery.isNullOrBlank()) {
+                        val r1 = YouTubeMusicRepository.searchYtMusic(moodQuery, limit = 25, cookie = cookie)
+                        val r2 = if (r1.size < 30) YouTubeMusicRepository.searchYtMusic("$moodQuery radio", limit = 20, cookie = cookie) else emptyList()
+                        (r1 + r2).distinctBy { it.id }
+                    } else {
+                        YouTubeMusicRepository.loadMyWaveTracks(seedSongs, YouTubeMusicRepository.WaveMood.FOR_YOU, cookie = cookie)
+                    }
+                }.getOrDefault(emptyList())
+            }
+            val scDeferred = async(Dispatchers.IO) {
+                runCatching {
+                    if (!moodQuery.isNullOrBlank()) {
+                        SoundCloudRepository.searchSoundCloud(moodQuery, limit = 12)
+                    } else {
+                        SoundCloudRepository.fetchPersonalizedTracks(seedArtists, limit = 12)
+                    }
+                }.getOrDefault(emptyList())
+            }
+            val ytWave = ytDeferred.await()
+            val scWave = scDeferred.await()
+            val combined = buildList {
+                var yi = 0
+                var si = 0
+                while (yi < ytWave.size || si < scWave.size) {
+                    repeat(2) { if (yi < ytWave.size) add(ytWave[yi++]) }
+                    if (si < scWave.size) add(scWave[si++])
+                }
+            }.distinctBy { it.id }
+            ytMyWaveSongs.value = combined.take(50)
         }
     }
 
@@ -689,8 +749,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         ytSearchJob = viewModelScope.launch {
             delay(280)
             isSearchingYt.value = true
-            val results = YouTubeMusicRepository.searchYtMusic(query, cookie = cookie)
-            ytSearchResults.value = results
+            val ytDeferred = async(Dispatchers.IO) {
+                runCatching { YouTubeMusicRepository.searchYtMusic(query, cookie = cookie) }.getOrDefault(emptyList())
+            }
+            val scDeferred = async(Dispatchers.IO) {
+                runCatching { SoundCloudRepository.searchSoundCloud(query, limit = 15) }.getOrDefault(emptyList())
+            }
+            val ytRes = ytDeferred.await()
+            val scRes = scDeferred.await()
+            ytSearchResults.value = buildList {
+                val maxLen = maxOf(ytRes.size, scRes.size)
+                for (i in 0 until maxLen) {
+                    if (i < ytRes.size) add(ytRes[i])
+                    if (i < scRes.size) add(scRes[i])
+                }
+            }.distinctBy { it.id }
             isSearchingYt.value = false
         }
     }
@@ -701,8 +774,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             downloadingSongIds.value = downloadingSongIds.value + song.id
             downloadingSongs.value = downloadingSongs.value + (song.id to song)
             downloadProgress.value = downloadProgress.value + (song.id to 0f)
-            val result = YouTubeMusicRepository.downloadTrackToPhoneWithTags(getApplication(), song) { frac ->
-                downloadProgress.value = downloadProgress.value + (song.id to frac)
+            val isSc = song.uri.startsWith("sc://") || song.id.startsWith("sc_")
+            val result = if (isSc) {
+                SoundCloudRepository.downloadTrackToPhoneWithTags(getApplication(), song) { frac ->
+                    downloadProgress.value = downloadProgress.value + (song.id to frac)
+                }
+            } else {
+                YouTubeMusicRepository.downloadTrackToPhoneWithTags(getApplication(), song) { frac ->
+                    downloadProgress.value = downloadProgress.value + (song.id to frac)
+                }
             }
             downloadingSongIds.value = downloadingSongIds.value - song.id
             downloadingSongs.value = downloadingSongs.value - song.id
@@ -852,11 +932,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     add(mixLabel to recs.take(10))
                     if (radioPool.isNotEmpty()) {
                         val radioLabel = when (effectiveAppLanguage) {
-                            AppLanguage.EN -> "YouTube Music Radio"
-                            AppLanguage.UK -> "Радіо YouTube Music"
-                            AppLanguage.DE -> "YouTube-Music-Radio"
-                            AppLanguage.PL -> "Radio YouTube Music"
-                            else -> "Радио YouTube Music"
+                            AppLanguage.EN -> "LorMusic Radio"
+                            AppLanguage.UK -> "Радіо LorMusic"
+                            AppLanguage.DE -> "LorMusic-Radio"
+                            AppLanguage.PL -> "Radio LorMusic"
+                            else -> "Радио LorMusic"
                         }
                         add(radioLabel to radioPool.take(10))
                         val nightLabel = when (effectiveAppLanguage) {
@@ -941,6 +1021,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             currentLyrics.value = emptyList()
             val lines = LyricsRepository.getLyricsForSong(getApplication(), song)
             currentLyrics.value = lines
+            if (lines.isNotEmpty()) {
+                val combined = lines.joinToString("\n") { it.content }
+                com.lormusic.app.data.ExplicitLyricsDetector.analyzeLyrics(getApplication(), song.id, combined)
+            }
             isLoadingLyrics.value = false
         }
     }
@@ -1016,6 +1100,35 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun syncLibraryToCloud() {
+        if (!com.lormusic.app.data.LorAccountManager.isLoggedIn) return
+        viewModelScope.launch(Dispatchers.IO) {
+            com.lormusic.app.data.LorCloudSync.pushLibrary(getApplication())
+        }
+    }
+
+    fun reloadSyncedLibrary() {
+        savedYtSongs.value = loadCleanSavedYtSongs()
+        savedScSongs.value = prefs.getSavedScSongs()
+        recentlyPlayedIds.value = prefs.getRecentlyPlayedIds()
+        ytFavoriteIds.value = prefs.getYtFavoriteIds()
+        scFavoriteIds.value = prefs.getScFavoriteIds()
+        unifiedFavoriteIds.value = prefs.getUnifiedFavoriteIds()
+        val storedPlaylists = prefs.getCustomPlaylists().orEmpty()
+        val pool = (allSongs.value + savedYtSongs.value + savedScSongs.value).associateBy { it.id }
+        if (storedPlaylists.isNotEmpty()) {
+            customPlaylists.value = storedPlaylists.map { sp ->
+                Playlist(
+                    id = sp.id,
+                    name = sp.name,
+                    songs = sp.songIds.mapNotNull { pool[it] },
+                    coverColorSeed = sp.coverColorSeed,
+                    isUnified = sp.isUnified
+                )
+            }
+        }
+    }
+
     private fun persistPlaylists(playlists: List<Playlist>) {
         if (playlists.any { p -> p.songs.any { it.isRemoteSc } && p.songs.any { it.isRemoteYt } }) achievements.award(20)
         prefs.saveCustomPlaylists(
@@ -1029,6 +1142,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         )
+        syncLibraryToCloud()
     }
 
     fun getAllPlaylistsWithFavorites(): List<Playlist> {
@@ -1296,6 +1410,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 prefs.saveLocalFavoriteIds(updated)
             }
         }
+        syncLibraryToCloud()
         statusMessage.value = when (effectiveAppLanguage) {
             AppLanguage.EN -> if (added) "Added to Favorites" else "Removed from Favorites"
             AppLanguage.UK -> if (added) "Додано до Улюбленого" else "Вилучено з Улюбленого"
@@ -1602,6 +1717,78 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         isPlaying.value = true
     }
 
+    fun playProfileTrack(fav: com.lormusic.app.data.LorFavTrack) {
+        if (currentSong.value?.id == fav.id) {
+            togglePlayPause()
+            return
+        }
+        val localMatch = allSongs.value.firstOrNull { it.id == fav.id }
+        if (localMatch != null) {
+            playSong(localMatch)
+            return
+        }
+        val uriStr = fav.uri.trim()
+        val looksYt = fav.isRemoteYt || fav.id.startsWith("yt_") || uriStr.startsWith("yt://") || uriStr.startsWith("yt-hls://")
+        val looksSc = fav.isRemoteSc || fav.id.startsWith("sc_") || uriStr.startsWith("sc://")
+        val looksLocalUri = uriStr.startsWith("content://") || uriStr.startsWith("file://") || uriStr.startsWith("/")
+        if (looksYt || looksSc) {
+            val ytVid = fav.id.removePrefix("yt_v_").removePrefix("yt_")
+            val cleanUri = when {
+                looksYt && ytVid.matches(Regex("[A-Za-z0-9_-]{11}")) -> "yt://$ytVid"
+                looksSc && fav.id.startsWith("sc_") -> "sc://${fav.id.removePrefix("sc_")}.m3u8"
+                else -> uriStr
+            }
+            val songObj = Song(
+                id = fav.id,
+                title = fav.title,
+                artist = fav.artist,
+                album = fav.album.ifBlank { "LorMusic" },
+                durationMs = fav.durationMs,
+                uri = cleanUri,
+                coverColorSeed = fav.title.hashCode(),
+                albumArtUri = fav.albumArtUri,
+                isLocal = false,
+                isRemoteYt = looksYt,
+                isRemoteSc = looksSc
+            )
+            playSong(songObj)
+            return
+        }
+        if (looksLocalUri) {
+            val canOpen = runCatching {
+                getApplication<Application>().contentResolver.openAssetFileDescriptor(Uri.parse(uriStr), "r")?.use { true } ?: false
+            }.getOrDefault(false)
+            if (canOpen) {
+                playSong(
+                    Song(
+                        id = fav.id,
+                        title = fav.title,
+                        artist = fav.artist,
+                        album = fav.album.ifBlank { "LorMusic" },
+                        durationMs = fav.durationMs,
+                        uri = uriStr,
+                        coverColorSeed = fav.title.hashCode(),
+                        albumArtUri = fav.albumArtUri,
+                        isLocal = true
+                    )
+                )
+                return
+            }
+        }
+        // Fallback: resolve online by artist + title so tracks from other devices always play!
+        viewModelScope.launch {
+            val query = listOf(fav.artist, fav.title).filter { it.isNotBlank() }.joinToString(" - ").trim()
+            if (query.isBlank()) return@launch
+            val found: Song? = withContext(Dispatchers.IO) {
+                runCatching { YouTubeMusicRepository.searchYtMusic(query).firstOrNull() }.getOrNull()
+                    ?: runCatching { SoundCloudRepository.searchSoundCloud(query).firstOrNull() }.getOrNull()
+            }
+            if (found != null) {
+                playSong(found)
+            }
+        }
+    }
+
     fun playSong(song: Song, context: PlaybackContext? = null) {
         val currentQueue = queue.value.ifEmpty { allSongs.value }
         val idx = currentQueue.indexOfFirst { it.id == song.id }
@@ -1611,6 +1798,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val newQueue = listOf(song) + currentQueue
             setQueueAndPlay(newQueue, 0, context = context)
         }
+        syncLibraryToCloud()
     }
 
     fun playNextInQueue(song: Song) {
@@ -1967,8 +2155,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (!albumArtUri.isNullOrBlank()) {
             metadataBuilder.setArtworkUri(Uri.parse(albumArtUri))
         }
-        val effectiveUri = if (id.startsWith("yt_v_") && !isLocal) {
-            "yt://${id.removePrefix("yt_v_")}"
+        val ytRawId = id.removePrefix("yt_v_").removePrefix("yt_")
+        val effectiveUri = if ((id.startsWith("yt_v_") || id.startsWith("yt_") || isRemoteYt) && !isLocal && ytRawId.matches(Regex("[A-Za-z0-9_-]{11}"))) {
+            "yt://$ytRawId"
         } else if ((id.startsWith("sc_") || isRemoteSc) && !isLocal) {
             "sc://${id.removePrefix("sc_")}.m3u8"
         } else {

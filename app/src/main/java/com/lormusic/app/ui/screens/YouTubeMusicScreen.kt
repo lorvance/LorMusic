@@ -130,6 +130,8 @@ fun YouTubeMusicScreen(
     onCreatePlaylist: (String, List<Song>) -> Unit,
     onDeletePlaylist: (String) -> Unit,
     onSongMoreClick: (Song) -> Unit,
+    onOpenLorProfile: () -> Unit = {},
+    onOpenUserProfile: (String) -> Unit = {},
     onSwitchToLocal: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -150,11 +152,7 @@ fun YouTubeMusicScreen(
         }
     }
 
-    LaunchedEffect(googleAccount) {
-        if (googleAccount != null) {
-            onSyncGoogleLibrary()
-        }
-    }
+    // Cloud sync is now handled by LorMusic Account (LorCloudSync), not legacy Google cookie sync.
 
     Box(
         modifier = Modifier
@@ -168,21 +166,18 @@ fun YouTubeMusicScreen(
                 }
             )
     ) {
-        ServiceScreenShell(expressiveHeader || LocalPureMaterialYou.current, "YouTube Music", activeTab.getDisplayName(strings), googleAccount?.avatarUrl, { if(activeTab!=YtMusicTab.HOME)onSelectTab(YtMusicTab.HOME)else onSwitchToLocal() }, { if(googleAccount==null)showWebLoginDialog=true else showAccountMenuDialog=true }, showHeader = activeTab == YtMusicTab.HOME, enableBlur = enableBlur, hazeState = hazeState) {
-        if (googleAccount == null) {
-            YtSignInRequiredGate(
-                isSyncing = isLoadingFeed,
-                hazeState = hazeState,
-                enableBlur = enableBlur,
-                useLiquidGlass = useLiquidGlass,
-                betaSeparateHeaderBubbles = betaSeparateHeaderBubbles,
-                onSignInClick = {
-                    switchAccountMode = false
-                    showWebLoginDialog = true
-                },
-                onBackToLocal = onSwitchToLocal
-            )
-        } else {
+        val lorUser = com.lormusic.app.data.LorAccountManager.currentUser
+        ServiceScreenShell(
+            expressiveHeader || LocalPureMaterialYou.current,
+            "LorMusic",
+            activeTab.getDisplayName(strings),
+            lorUser?.avatarUrl?.takeIf { it.isNotBlank() } ?: googleAccount?.avatarUrl,
+            { if (activeTab != YtMusicTab.HOME) onSelectTab(YtMusicTab.HOME) else onSwitchToLocal() },
+            { if (googleAccount == null) showWebLoginDialog = true else showAccountMenuDialog = true },
+            showHeader = activeTab == YtMusicTab.HOME,
+            enableBlur = enableBlur,
+            hazeState = hazeState
+        ) {
             AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {
@@ -216,6 +211,7 @@ fun YouTubeMusicScreen(
                         onSongMoreClick = onSongMoreClick,
                         onRefresh = onRefreshFeed,
                         onOpenGoogleAuth = { showAccountMenuDialog = true },
+                        onOpenLorProfile = onOpenLorProfile,
                         onSyncGoogle = onSyncGoogleLibrary,
                         onBackToLocal = onSwitchToLocal
                     )
@@ -226,6 +222,7 @@ fun YouTubeMusicScreen(
                             .distinctBy { it.id }
                             .filter { favoriteIds.contains(it.id) },
                         savedYtSongs = savedYtSongs,
+                        seedSongs = (recentlyPlayed + recommendations + savedYtSongs).distinctBy { it.id },
                         downloadingSongIds = downloadingSongIds,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
@@ -240,6 +237,21 @@ fun YouTubeMusicScreen(
                         onCreatePlaylist = onCreatePlaylist,
                         onDeletePlaylist = onDeletePlaylist,
                         onSongMoreClick = onSongMoreClick
+                    )
+
+                    YtMusicTab.PUBLIC_PLAYLISTS -> YtPublicPlaylistsTab(
+                        currentSong = currentSong,
+                        isPlaying = isPlaying,
+                        favoriteIds = favoriteIds,
+                        downloadingSongIds = downloadingSongIds,
+                        hazeState = hazeState,
+                        enableBlur = enableBlur,
+                        useLiquidGlass = useLiquidGlass,
+                        onPlayQueue = onPlayQueue,
+                        onToggleFavorite = onToggleFavorite,
+                        onDownloadSong = onDownloadSongWithTags,
+                        onSongMoreClick = onSongMoreClick,
+                        onOpenUserProfile = onOpenUserProfile
                     )
 
                     YtMusicTab.MY_WAVE -> YtMyWaveTab(
@@ -280,7 +292,6 @@ fun YouTubeMusicScreen(
                     )
                 }
             }
-        }
         }
     }
 
@@ -942,22 +953,14 @@ private fun YtSignInRequiredGate(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = "YouTube Music",
-                                    tint = Color(0xFF111111),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(com.lormusic.app.R.drawable.ic_notification_lormusic),
+                            contentDescription = "LorMusic",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
                         Text(
-                            text = "YouTube Music",
+                            text = "LorMusic",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -991,20 +994,12 @@ private fun YtSignInRequiredGate(
                         IosBackChevron(
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = "YouTube Music",
-                                    tint = Color(0xFF111111),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(com.lormusic.app.R.drawable.ic_notification_lormusic),
+                            contentDescription = "LorMusic",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
@@ -1041,6 +1036,7 @@ private fun YtHomeTab(
     onSongMoreClick: (Song) -> Unit,
     onRefresh: () -> Unit,
     onOpenGoogleAuth: () -> Unit,
+    onOpenLorProfile: () -> Unit = {},
     onSyncGoogle: () -> Unit,
     onBackToLocal: () -> Unit = {}
 ) {
@@ -1498,22 +1494,14 @@ private fun YtHomeTab(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "YouTube Music",
-                                        tint = Color(0xFF111111),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(com.lormusic.app.R.drawable.ic_notification_lormusic),
+                                contentDescription = "LorMusic",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp)
+                            )
                             Text(
-                                text = "YouTube Music",
+                                text = "LorMusic",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1549,42 +1537,16 @@ private fun YtHomeTab(
                                 modifier = Modifier
                                     .size(46.dp)
                                     .then(bubbleModifier(CircleShape))
-                                    .clickable { onOpenGoogleAuth() },
+                                    .clickable { onOpenLorProfile() },
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (googleAccount != null) {
-                                    val avatar = avatarBitmap
-                                    if (avatar != null) {
-                                        Image(
-                                            bitmap = avatar,
-                                            contentDescription = googleAccount.displayName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                        )
-                                    } else {
-                                        val initial = (googleAccount.displayName.ifBlank { googleAccount.email })
-                                            .firstOrNull()?.uppercaseChar()?.toString() ?: "U"
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = initial,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = MaterialTheme.colorScheme.onPrimary
-                                                )
-                                            }
-                                        }
-                                    }
+                                val lorUser = com.lormusic.app.data.LorAccountManager.currentUser
+                                if (com.lormusic.app.data.LorAccountManager.isLoggedIn && lorUser != null) {
+                                    LorUserAvatar(user = lorUser, size = 34.dp)
                                 } else {
                                     Icon(
                                         imageVector = Icons.Filled.AccountCircle,
-                                        contentDescription = strings.signInGoogle,
+                                        contentDescription = "LorMusic",
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(32.dp)
                                     )
@@ -1618,20 +1580,12 @@ private fun YtHomeTab(
                             IosBackChevron(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "YouTube Music",
-                                        tint = Color(0xFF111111),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(com.lormusic.app.R.drawable.ic_notification_lormusic),
+                                contentDescription = "LorMusic",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
 
@@ -1660,42 +1614,16 @@ private fun YtHomeTab(
                             modifier = Modifier
                                 .size(46.dp)
                                 .then(bubbleModifier(CircleShape))
-                                .clickable { onOpenGoogleAuth() },
+                                .clickable { onOpenLorProfile() },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (googleAccount != null) {
-                                val avatar = avatarBitmap
-                                if (avatar != null) {
-                                    Image(
-                                        bitmap = avatar,
-                                        contentDescription = googleAccount.displayName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                    )
-                                } else {
-                                    val initial = (googleAccount.displayName.ifBlank { googleAccount.email })
-                                        .firstOrNull()?.uppercaseChar()?.toString() ?: "U"
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = initial,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = MaterialTheme.colorScheme.onPrimary
-                                            )
-                                        }
-                                    }
-                                }
+                            val lorUser = com.lormusic.app.data.LorAccountManager.currentUser
+                            if (com.lormusic.app.data.LorAccountManager.isLoggedIn && lorUser != null) {
+                                LorUserAvatar(user = lorUser, size = 34.dp)
                             } else {
                                 Icon(
                                     imageVector = Icons.Filled.AccountCircle,
-                                    contentDescription = strings.signInGoogle,
+                                    contentDescription = "LorMusic",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(32.dp)
                                 )
@@ -1764,13 +1692,17 @@ private fun YtRecentGridItem(
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                 )
-                Text(
-                    text = song.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    TrackSourceBadge(song)
+                    com.lormusic.app.data.ExplicitBadge(song.id)
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             IconButton(
                 onClick = onMoreClick,
@@ -1873,6 +1805,7 @@ private fun YtLibrariesTab(
     playlists: List<Playlist>,
     favoriteSongs: List<Song>,
     savedYtSongs: List<Song>,
+    seedSongs: List<Song> = emptyList(),
     downloadingSongIds: Set<String>,
     currentSong: Song?,
     isPlaying: Boolean,
@@ -1889,6 +1822,7 @@ private fun YtLibrariesTab(
     onSongMoreClick: (Song) -> Unit
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showCraftDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     val strings = LocalStrings.current
     var selectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
@@ -2185,13 +2119,14 @@ private fun YtLibrariesTab(
                         Spacer(Modifier.width(54.dp))
                     }
                 } else {
+                    Spacer(Modifier.size(46.dp))
+                    Spacer(Modifier.weight(1f))
                     Box(
                         modifier = Modifier
-                            .weight(1f)
                             .height(46.dp)
                             .clip(RoundedCornerShape(23.dp))
                             .then(if (LocalExpressiveServiceStyle.current) Modifier.background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(23.dp)) else bubbleModifier(RoundedCornerShape(23.dp)))
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 20.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -2213,7 +2148,7 @@ private fun YtLibrariesTab(
                         }
                     }
 
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.weight(1f))
 
                     Box(Modifier.size(46.dp)
                         .then(if (LocalExpressiveServiceStyle.current) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, CircleShape) else bubbleModifier(CircleShape))
@@ -2241,18 +2176,75 @@ private fun YtLibrariesTab(
                 }
             }
         ) {
-            BasicTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(horizontal = 12.dp, vertical = 10.dp),
-                decorationBox = { inner ->
-                    Box {
-                        if (newPlaylistName.isEmpty()) Text(strings.playlistNameLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        inner()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BasicTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(horizontal = 12.dp, vertical = 10.dp),
+                    decorationBox = { inner ->
+                        Box {
+                            if (newPlaylistName.isEmpty()) Text(strings.playlistNameLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            inner()
+                        }
+                    })
+                Surface(
+                    onClick = {
+                        showCreateDialog = false
+                        showCraftDialog = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Filled.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = com.lormusic.app.model.betaText(
+                                    "Скрафтить плейлист (25 треков)",
+                                    "Craft playlist (25 tracks)",
+                                    "Скрафтити плейлист (25 треків)",
+                                    "Playlist erstellen (25 Titel)",
+                                    "Stwórz playlistę (25 utworów)"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = com.lormusic.app.model.betaText(
+                                    "На основе твоих рекомендаций",
+                                    "Based on your recommendations",
+                                    "На основі твоїх рекомендацій",
+                                    "Basierend auf deinen Empfehlungen",
+                                    "Na podstawie Twoich rekomendacji"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                            )
+                        }
                     }
-                })
+                }
+            }
         }
+    }
+
+    if (showCraftDialog) {
+        CraftPlaylistProgressDialog(
+            seedSongs = seedSongs,
+            onCrafted = { name, craftedSongs ->
+                showCraftDialog = false
+                if (craftedSongs.isNotEmpty()) {
+                    onCreatePlaylist(name, craftedSongs)
+                }
+            },
+            onDismiss = { showCraftDialog = false }
+        )
     }
 }
 
@@ -2901,7 +2893,7 @@ private fun YtSearchTab(
 }
 
 @Composable
-private fun YtSongRowWithDownload(
+internal fun YtSongRowWithDownload(
     song: Song,
     isCurrentSong: Boolean,
     isPlaying: Boolean,
@@ -2954,13 +2946,17 @@ private fun YtSongRowWithDownload(
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${song.artist} • ${formatDurationShort(song.durationMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TrackSourceBadge(song)
+                    com.lormusic.app.data.ExplicitBadge(song.id)
+                    Text(
+                        text = "${song.artist} • ${formatDurationShort(song.durationMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             IconButton(
@@ -2978,7 +2974,11 @@ private fun YtSongRowWithDownload(
             IconButton(
                 onClick = {
                     view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    YouTubeMusicRepository.shareSongLink(context, song)
+                    if (song.uri.startsWith("sc://") || song.id.startsWith("sc_")) {
+                        com.lormusic.app.data.SoundCloudRepository.shareSongLink(context, song)
+                    } else {
+                        YouTubeMusicRepository.shareSongLink(context, song)
+                    }
                 },
                 modifier = Modifier.size(36.dp)
             ) {
@@ -3018,5 +3018,27 @@ private fun YtSongRowWithDownload(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TrackSourceBadge(song: Song) {
+    val isSoundCloud = song.uri.startsWith("sc://") || song.id.startsWith("sc_")
+    val isYouTube = song.uri.startsWith("yt://") || song.id.startsWith("yt_")
+    if (!isSoundCloud && !isYouTube) return
+    if (isSoundCloud) {
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(com.lormusic.app.R.drawable.ic_soundcloud),
+            contentDescription = "SoundCloud",
+            tint = Color(0xFFFF5500),
+            modifier = Modifier.size(15.dp)
+        )
+    } else {
+        Icon(
+            imageVector = Icons.Filled.PlayCircle,
+            contentDescription = "YouTube Music",
+            tint = Color(0xFFFF2442),
+            modifier = Modifier.size(14.dp)
+        )
     }
 }

@@ -44,6 +44,7 @@ internal class Achievements private constructor(private val app: Context) {
         prefs.edit().putBoolean("enabled",value).apply()
         searchSelection = null
         if (value) installation()
+        com.lormusic.app.data.LorCloudSync.pushAchievementsAsync(app)
     }
     fun installation() {
         if (!enabled) return
@@ -58,6 +59,26 @@ internal class Achievements private constructor(private val app: Context) {
         unlocked = unlocked + id
         prefs.edit().putStringSet("awards",unlocked.map { it.toString() }.toSet()).apply()
         notifications.trySend(id)
+        com.lormusic.app.data.LorCloudSync.pushAchievementsAsync(app)
+    }
+
+    fun exportCloudJson(): org.json.JSONObject = org.json.JSONObject()
+        .put("enabled", enabled)
+        .put("unlocked", org.json.JSONArray(unlocked.sorted()))
+
+    fun applyCloudJson(obj: org.json.JSONObject) {
+        val remoteEnabled = obj.optBoolean("enabled", false)
+        val arr = obj.optJSONArray("unlocked")
+        val remoteIds = if (arr != null) List(arr.length()) { arr.optInt(it, -1) }.filter { it > 0 }.toSet() else emptySet()
+        if (remoteEnabled && !enabled) {
+            enabled = true
+            prefs.edit().putBoolean("enabled", true).apply()
+        }
+        val merged = unlocked + remoteIds
+        if (merged != unlocked) {
+            unlocked = merged
+            prefs.edit().putStringSet("awards", merged.map { it.toString() }.toSet()).apply()
+        }
     }
     private fun add(key: String, item: String): Int {
         val current = prefs.getStringSet(key,emptySet()).orEmpty()

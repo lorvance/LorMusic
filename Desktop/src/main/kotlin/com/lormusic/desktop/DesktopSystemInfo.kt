@@ -15,13 +15,21 @@ private const val repository = "https://github.com/lorvance/lormusic"
 internal fun DesktopSystemInfo() {
     var github by remember { mutableStateOf(false) }
     var license by remember { mutableStateOf(false) }
+    var freezeInfo by remember { mutableStateOf(false) }
     SettingsGroup("О приложении") {
-        Text("LorMusic · $DESKTOP_VERSION", fontWeight = FontWeight.Bold)
+        Text("LorMusic · $DESKTOP_VERSION (финальная версия Desktop)", fontWeight = FontWeight.Bold)
+        Text(
+            "Разработка LorMusic Desktop временно заморожена. Версия 1.10.0 — последняя.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton({ github = true }) { Text("GitHub") }
             FilledTonalButton({ license = true }) { Text(t("Лицензия")) }
+            FilledTonalButton({ freezeInfo = true }) { Text("О заморозке") }
         }
     }
+    if (freezeInfo) DesktopFreezeNoticeDialog(onDismiss = { freezeInfo = false })
     if (github) AlertDialog(
         onDismissRequest = { github = false },
         title = { Text(t("Перейти на GitHub?")) },

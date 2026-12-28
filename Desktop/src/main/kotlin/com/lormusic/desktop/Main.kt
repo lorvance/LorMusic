@@ -104,6 +104,7 @@ fun main(args: Array<String>) {
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
         val state = remember { Library.load() }
+        LaunchedEffect(Unit) { DesktopLorAccount.loadSaved() }
         val actions = remember {
             Actions(state, scope) { message -> scope.launch { snackbar.showSnackbar(message) } }
         }
@@ -254,6 +255,23 @@ fun LorMusic(a: Actions, snackbar: SnackbarHostState) {
             }
             var sort by remember { mutableStateOf("Недавно добавленные") }
             var selectedList by remember { mutableStateOf<String?>(null) }
+            var showFreezeNotice by remember { mutableStateOf(!s.freezeNotice110Seen) }
+            var showLorAccountDialog by remember { mutableStateOf(false) }
+            if (showFreezeNotice) {
+                DesktopFreezeNoticeDialog(
+                    onDismiss = {
+                        showFreezeNotice = false
+                        s.freezeNotice110Seen = true
+                        a.changed()
+                    }
+                )
+            }
+            if (showLorAccountDialog) {
+                DesktopLorAccountDialog(
+                    onDismiss = { showLorAccountDialog = false },
+                    onPlaySong = { song -> a.player.play(song, listOf(song)) }
+                )
+            }
             var menuSong by remember {
                 mutableStateOf<Song?>(
                     if (System.getProperty("lormusic.openActions") == "true")
@@ -344,6 +362,7 @@ fun LorMusic(a: Actions, snackbar: SnackbarHostState) {
                                     "YouTube Music" to Icons.Rounded.PlayCircle,
                                     "SoundCloud" to Icons.Rounded.Cloud,
                                     "Плейлисты" to Icons.Rounded.QueueMusic,
+                                    "Публичные" to Icons.Rounded.Public,
                                     "Мне нравится" to Icons.Rounded.FavoriteBorder,
                                     "Избранное" to Icons.Rounded.AutoAwesome,
                                     "Загрузки" to Icons.Rounded.Download,
@@ -359,6 +378,13 @@ fun LorMusic(a: Actions, snackbar: SnackbarHostState) {
                                 Modifier.padding(10.dp),
                                 color = scheme.outline.copy(alpha = .35f),
                             )
+                            NavItem(
+                                DesktopLorAccount.currentUser?.displayName ?: "Аккаунт LorMusic",
+                                Icons.Rounded.AccountCircle,
+                                false
+                            ) {
+                                showLorAccountDialog = true
+                            }
                             NavItem("Настройки", Icons.Rounded.Settings, page == "Настройки") {
                                 go("Настройки")
                             }
@@ -492,6 +518,7 @@ fun LorMusic(a: Actions, snackbar: SnackbarHostState) {
                             } else Spacer(Modifier.height(20.dp))
                             when {
                                 page == "Новости" -> DesktopNewsScreen(a, language)
+                                page == "Публичные" -> DesktopPublicPlaylistsPage(a)
                                 page == "Lorraine" -> DesktopLorraine()
                                 page == "Настройки" ->
                                     Settings(

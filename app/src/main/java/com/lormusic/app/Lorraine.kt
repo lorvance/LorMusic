@@ -1,13 +1,21 @@
 package com.lormusic.app
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayArrow
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -28,6 +38,10 @@ import com.lormusic.app.ui.components.PreviewBackHandler
 import com.lormusic.app.ui.components.backPreviewTransform
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
@@ -67,6 +81,7 @@ import androidx.compose.ui.res.painterResource
 import com.lormusic.app.ui.components.*
 import com.kyant.backdrop.backdrops.layerBackdrop
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -97,7 +112,24 @@ private enum class LorraineStatus {
     STUDYING_GITHUB_USER
 }
 
-private fun buildExtraSystemPrompt(language: String, hasImages: Boolean, webContext: String = ""): String = buildString {
+private fun buildExtraSystemPrompt(
+    language: String,
+    hasImages: Boolean,
+    webContext: String = "",
+    appContext: String = "",
+    reasoningLevel: LorraineReasoningLevel = LorraineReasoningLevel.MEDIUM
+): String = buildString {
+    if (appContext.isNotBlank()) {
+        appendLine("Live LorMusic app context:")
+        appendLine(appContext)
+        appendLine()
+    }
+    when (reasoningLevel) {
+        LorraineReasoningLevel.LOW -> appendLine("Reasoning mode: LOW. Give a fast, direct, concise answer without unnecessary elaboration.")
+        LorraineReasoningLevel.MEDIUM -> appendLine("Reasoning mode: MEDIUM. Give a clear, balanced, helpful answer.")
+        LorraineReasoningLevel.HIGH -> appendLine("Reasoning mode: HIGH. Think deeply and carefully step by step, verify edge cases, and provide a thorough, well-structured answer.")
+    }
+    appendLine()
     if (LorraineStore.customInstructions.isNotEmpty()) {
         appendLine("User custom instructions (always follow these):")
         LorraineStore.customInstructions.forEach { appendLine("- $it") }
@@ -166,7 +198,9 @@ private suspend fun askLorraine(
     history: List<Turn>,
     language: String,
     imageDataUris: List<String> = emptyList(),
-    webContext: String = ""
+    webContext: String = "",
+    appContext: String = "",
+    reasoningLevel: LorraineReasoningLevel = LorraineStore.reasoningLevel
 ): Command =
     withContext(Dispatchers.IO) {
         val useOwnKey = LorraineStore.isUsingOwnKey()
@@ -175,10 +209,14 @@ private suspend fun askLorraine(
         val url = URL(targetUrlStr)
         require(url.protocol == "https" && url.userInfo == null && url.host.isNotBlank())
 
-        val extraSystem = buildExtraSystemPrompt(language, imageDataUris.isNotEmpty(), webContext)
-        val baseSystem = "You are Lorraine, a concise and friendly assistant in LorMusic. Always reply in language $language using clean Markdown. " +
+        val extraSystem = buildExtraSystemPrompt(language, imageDataUris.isNotEmpty(), webContext, appContext, reasoningLevel)
+        val baseSystem = "You are Lorraine, a friendly assistant inside LorMusic. Always reply in language $language using clean Markdown. " +
             "NEVER wrap normal replies in JSON code blocks, and NEVER output <tool_call> or <function=...> XML tags. " +
-            "Only reply with raw JSON {\"action\":\"glass\"} if the user explicitly asks to open Liquid Glass, or {\"action\":\"playlist\",\"argument\":\"artist\"} if the user asks to create an artist playlist." +
+            "Only reply with raw JSON when performing an app action: " +
+            "{\"action\":\"glass\"} to open Liquid Glass, " +
+            "{\"action\":\"playlist\",\"argument\":\"artist\"} to create an artist playlist, " +
+            "{\"action\":\"play\",\"argument\":\"song title or artist\"} when the user asks to play/turn on a specific track or artist, " +
+            "or {\"action\":\"send_track\",\"argument\":\"artist - song title\"} when the user asks to download, find, or send a song/track into the chat so they can play or save it locally." +
             if (extraSystem.isNotBlank()) "\n\n$extraSystem" else ""
 
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", baseSystem))
@@ -204,9 +242,10 @@ private suspend fun askLorraine(
         val request = JSONObject()
             .put("model", chosenModel)
             .put("messages", messages)
-            .put("max_tokens", 1600)
+            .put("max_tokens", reasoningLevel.maxTokens)
+            .put("reasoning_effort", reasoningLevel.id)
         if (!useOwnKey && extraSystem.isNotBlank()) {
-            request.put("extra_system", extraSystem.take(5500))
+            request.put("extra_system", extraSystem.take(7500))
         }
         val connection = url.openConnection() as HttpsURLConnection
         try {
@@ -224,7 +263,13 @@ private suspend fun askLorraine(
             }
             connection.doOutput = true
             connection.outputStream.use { it.write(request.toString().toByteArray()) }
-            check(connection.responseCode in 200..299)
+            val statusCode = connection.responseCode
+            if (statusCode !in 200..299) {
+                val errBody = runCatching {
+                    connection.errorStream?.bufferedReader()?.use { it.readText() }
+                }.getOrNull().orEmpty().trim().take(320)
+                throw IllegalStateException("HTTP $statusCode${if (errBody.isNotBlank()) ": $errBody" else ""}")
+            }
             val envelope = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
             val raw = envelope.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
             parseModelOutput(raw)
@@ -262,6 +307,13 @@ internal fun LorraineScreen(
     close: () -> Unit,
     glass: () -> Unit,
     openSettings: () -> Unit = {},
+    appVersion: String = BuildConfig.VERSION_NAME,
+    nowPlayingInfo: String = "",
+    librarySummary: String = "",
+    playTrack: suspend (String) -> String? = { null },
+    onPlayChatTrack: (com.lormusic.app.model.Song) -> Unit = {},
+    onDownloadChatTrack: (com.lormusic.app.model.Song) -> Unit = {},
+    downloadingSongIds: Set<String> = emptySet(),
     playlist: suspend (String) -> Int
 ) {
     val labels = when (language) {
@@ -281,6 +333,8 @@ internal fun LorraineScreen(
         else -> LorraineActions("Chats", "New chat", "Export chats", "Import chats", "Copy", "Regenerate", "Voice input", "Stop recording", "Could not transcribe speech", "Archive or storage error", "Archive ready", "Chats imported", "Microphone access is required")
     }
     val context = LocalContext.current
+    val isAccountSignedIn = com.lormusic.app.data.LorAccountManager.isLoggedIn
+    var showAccountAuth by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { LorraineStore.ensureLoaded(context) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -294,7 +348,41 @@ internal fun LorraineScreen(
     var fullscreenImage by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val history = remember(context) { LorraineHistory(context.applicationContext) }
     var chats by remember(history) { mutableStateOf(history.load()) }
-    var chatId by remember { mutableStateOf(chats.firstOrNull()?.id ?: LorraineThread().id) }
+    var chatId by remember {
+        mutableStateOf(
+            if (LorraineStore.shouldStartOnNewChatHome(context)) LorraineThread().id
+            else chats.firstOrNull()?.id ?: LorraineThread().id
+        )
+    }
+    var showReasoningMenu by remember { mutableStateOf(false) }
+    val reasoningLevel = LorraineStore.reasoningLevel
+    val liveAppContext = remember(appVersion, nowPlayingInfo, librarySummary) {
+        buildString {
+            appendLine("LorMusic version: $appVersion")
+            if (nowPlayingInfo.isNotBlank()) appendLine("Currently playing: $nowPlayingInfo")
+            if (librarySummary.isNotBlank()) appendLine("User's tracks (local & recent streaming): $librarySummary")
+        }.trim()
+    }
+    val accountUserId = com.lormusic.app.data.LorAccountManager.currentUser?.id
+    LaunchedEffect(isAccountSignedIn, accountUserId) {
+        LorraineStore.reloadForAccount(context)
+        if (isAccountSignedIn) {
+            com.lormusic.app.data.LorCloudSync.pullLorraineLimits(context)
+            nowMs = System.currentTimeMillis()
+            val synced = com.lormusic.app.data.LorCloudSync.pullAndMergeLorraineChats(context)
+            if (!synced.isNullOrEmpty()) {
+                chats = synced
+                if (!LorraineStore.shouldStartOnNewChatHome(context) && synced.none { it.id == chatId }) {
+                    chatId = synced.first().id
+                }
+            }
+            while (true) {
+                kotlinx.coroutines.delay(12_000L)
+                com.lormusic.app.data.LorCloudSync.pullLorraineLimits(context)
+                nowMs = System.currentTimeMillis()
+            }
+        }
+    }
     val turns = chats.firstOrNull { it.id == chatId }?.turns.orEmpty()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var recording by remember { mutableStateOf<LorraineVoice?>(null) }
@@ -307,9 +395,11 @@ internal fun LorraineScreen(
     var busy by remember { mutableStateOf(false) }
     var busyStatus by remember { mutableStateOf(LorraineStatus.NONE) }
 
-    LaunchedEffect(chatId, turns.size, busy) {
-        val total = turns.size + if (busy) 1 else 0
-        if (total > 0) scroll.scrollToItem(total - 1)
+    LaunchedEffect(chatId, turns.size) {
+        val lastUserIdx = turns.indexOfLast { it.role == "user" }
+        if (lastUserIdx >= 0) {
+            runCatching { scroll.animateScrollToItem(lastUserIdx) }
+        }
     }
     var chatQuery by remember { mutableStateOf("") }
     var searchChats by remember { mutableStateOf(false) }
@@ -413,10 +503,15 @@ internal fun LorraineScreen(
     var feedback by remember { mutableStateOf<String?>(null) }
 
     suspend fun saveTurns(messages: List<Turn>) {
-        val updated = listOf(LorraineThread(chatId, messages.takeLast(2000),
-            chats.firstOrNull { it.id == chatId }?.savedTitle.orEmpty())) + chats.filterNot { it.id == chatId }
-        withContext(Dispatchers.IO) { history.save(updated.take(1000)) }
-        chats = updated.take(1000)
+        val updated = (listOf(LorraineThread(chatId, messages.takeLast(2000),
+            chats.firstOrNull { it.id == chatId }?.savedTitle.orEmpty())) + chats.filterNot { it.id == chatId }).take(1000)
+        withContext(Dispatchers.IO) { history.save(updated) }
+        chats = updated
+        if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+            scope.launch(Dispatchers.IO) {
+                com.lormusic.app.data.LorCloudSync.pushLorraineChats(context, updated)
+            }
+        }
     }
 
     var attachment by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -574,6 +669,7 @@ internal fun LorraineScreen(
                 } else emptyList()
                 val request = previous + Turn("user", effectivePrompt, images = savedImagePaths)
                 if (replaceIndex == null) {
+                    LorraineStore.markChatInteraction(context, onHome = false)
                     saveTurns(request)
                     input = ""
                     attachment = null
@@ -605,7 +701,7 @@ internal fun LorraineScreen(
                         busyStatus = LorraineStatus.THINKING
                     }
                 }
-                var answer = if (local.action != "chat") local else askLorraine(endpoint, request, language, imageDataUris, webContext = preContext)
+                var answer = if (local.action != "chat") local else askLorraine(endpoint, request, language, imageDataUris, webContext = preContext, appContext = liveAppContext, reasoningLevel = reasoningLevel)
                 var foundRemoteImages = emptyList<String>()
 
                 if (answer.action == "chat" && LorraineStore.webSearchEnabled) {
@@ -661,7 +757,46 @@ internal fun LorraineScreen(
                     val usedTokens = LorraineStore.estimateTokens(promptChars, cleanedReply.length, imageDataUris.size)
                     LorraineStore.recordTokens(context, usedTokens)
                     nowMs = System.currentTimeMillis()
+                    if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                        scope.launch(Dispatchers.IO) {
+                            com.lormusic.app.data.LorCloudSync.pushLorraineLimits(context)
+                        }
+                    }
                     val reply = when {
+                        answer.action == "send_track" || answer.action == "download_track" -> {
+                            val q = answer.argument.trim()
+                            val found = withContext(Dispatchers.IO) {
+                                runCatching { com.lormusic.app.data.YouTubeMusicRepository.searchYtMusic(q, 3).firstOrNull() }.getOrNull()
+                                    ?: runCatching { com.lormusic.app.data.SoundCloudRepository.searchSoundCloud(q, 3).firstOrNull() }.getOrNull()
+                            }
+                            if (found != null) {
+                                val encoded = encodeLorraineChatTrack(found)
+                                val caption = when (language) {
+                                    "ru" -> "Нашёл трек **${found.title}** — ${found.artist}. Можно послушать или скачать локально:"
+                                    "uk" -> "Знайшов трек **${found.title}** — ${found.artist}. Можна послухати або завантажити локально:"
+                                    "de" -> "Titel gefunden: **${found.title}** — ${found.artist}. Du kannst ihn abspielen oder lokal herunterladen:"
+                                    "pl" -> "Znaleziono utwór **${found.title}** — ${found.artist}. Możesz posłuchać lub pobrać lokalnie:"
+                                    else -> "Found **${found.title}** — ${found.artist}. Play or download locally:"
+                                }
+                                "$caption\n\n[[LOR_TRACK:$encoded]]"
+                            } else {
+                                when (language) {
+                                    "ru" -> "Не удалось найти трек «$q»."
+                                    "uk" -> "Не вдалося знайти трек «$q»."
+                                    "de" -> "Titel «$q» nicht gefunden."
+                                    "pl" -> "Nie znaleziono utworu «$q»."
+                                    else -> "Could not find track «$q»."
+                                }
+                            }
+                        }
+                        answer.action == "play" && replaceIndex == null -> {
+                            val played = playTrack(answer.argument)
+                            if (played != null) {
+                                if (language == "ru") "Включаю: **$played**" else "Now playing: **$played**"
+                            } else {
+                                if (language == "ru") "Не удалось найти трек «${answer.argument}»." else "Could not find track «${answer.argument}»."
+                            }
+                        }
                         answer.action == "playlist" && replaceIndex == null ->
                             playlist(answer.argument).let { if (it > 0) labels[9].format(it) else labels[8] }
                         cleanedReply.isNotBlank() -> cleanedReply
@@ -699,8 +834,26 @@ internal fun LorraineScreen(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                feedback = labels[10]
+            } catch (e: Exception) {
+                val isAuthor = com.lormusic.app.data.LorAccountManager.currentUser?.badges?.any {
+                    it.equals("author", ignoreCase = true)
+                } == true
+                val errText = if (isAuthor) {
+                    val reason = buildString {
+                        append(e::class.java.simpleName)
+                        if (!e.message.isNullOrBlank()) {
+                            append(": ")
+                            append(e.message!!.take(360))
+                        }
+                    }
+                    "${labels[10]}\n\n`[Автор · Причина]` $reason"
+                } else {
+                    labels[10]
+                }
+                val errMessage = Turn("assistant", errText, false)
+                saveTurns(if (replaceIndex == null) turns + errMessage else turns.toMutableList().apply {
+                    if (replaceIndex in indices) this[replaceIndex] = errMessage else add(errMessage)
+                })
             } finally {
                 busy = false
                 busyStatus = LorraineStatus.NONE
@@ -730,6 +883,11 @@ internal fun LorraineScreen(
                 require(merged.size <= 1000)
                 withContext(Dispatchers.IO) { history.save(merged) }
                 chats = merged
+                if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                    scope.launch(Dispatchers.IO) {
+                        com.lormusic.app.data.LorCloudSync.pushLorraineChats(context, merged)
+                    }
+                }
                 if (turns.isEmpty()) chatId = merged.firstOrNull()?.id ?: chatId
                 feedback = ui.imported
                 drawer.close()
@@ -783,6 +941,93 @@ internal fun LorraineScreen(
     }
     DisposableEffect(Unit) {
         onDispose { recording?.discard() }
+    }
+    if (!isAccountSignedIn) {
+        if (showAccountAuth) {
+            com.lormusic.app.ui.screens.LorAuthFlowScreen(
+                initialStep = com.lormusic.app.ui.screens.LorAuthStep.LOGIN,
+                allowSkip = true,
+                onAuthenticated = { showAccountAuth = false },
+                onSkip = { showAccountAuth = false }
+            )
+            return
+        }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                IconButton(
+                    onClick = close,
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = labels[0],
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Text(
+                        text = when (language) {
+                            "ru" -> "Войдите в аккаунт LorMusic"
+                            "kk" -> "LorMusic аккаунтына кіріңіз"
+                            "uk" -> "Увійдіть в акаунт LorMusic"
+                            "de" -> "Bei LorMusic anmelden"
+                            "pl" -> "Zaloguj się do LorMusic"
+                            else -> "Sign in to LorMusic"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = when (language) {
+                            "ru" -> "Для использования ИИ Lorraine и облачной синхронизации чатов между устройствами необходим аккаунт LorMusic."
+                            "kk" -> "Lorraine ЖИ пайдалану және чаттарды құрылғылар арасында синхрондау үшін LorMusic аккаунты қажет."
+                            "uk" -> "Для використання ШІ Lorraine та хмарної синхронізації чатів між пристроями потрібен акаунт LorMusic."
+                            "de" -> "Für Lorraine KI und die Cloud-Synchronisierung deiner Chats ist ein LorMusic-Konto erforderlich."
+                            "pl" -> "Aby korzystać z AI Lorraine i synchronizować czaty między urządzeniami, zaloguj się na konto LorMusic."
+                            else -> "A LorMusic account is required to use Lorraine AI and sync your chats across devices."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = { showAccountAuth = true },
+                        shape = RoundedCornerShape(28.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                    ) {
+                        Text(
+                            text = when (language) {
+                                "ru" -> "Войти в аккаунт"
+                                "kk" -> "Аккаунтқа кіру"
+                                "uk" -> "Увійти в акаунт"
+                                "de" -> "Anmelden"
+                                "pl" -> "Zaloguj się"
+                                else -> "Sign in"
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    TextButton(onClick = close) {
+                        Text(labels[0])
+                    }
+                }
+            }
+        }
+        return
     }
     Surface(Modifier.fillMaxSize()) {
         val haze = remember { HazeState() }
@@ -920,6 +1165,7 @@ internal fun LorraineScreen(
                                             .clip(CircleShape)
                                             .clickable(enabled = !busy) {
                                                 chatId = LorraineThread().id
+                                                LorraineStore.markChatInteraction(context, onHome = true)
                                                 input = ""
                                                 feedback = null
                                                 attachedImages = emptyList()
@@ -1060,21 +1306,77 @@ internal fun LorraineScreen(
                                                     }
                                                 }
                                             } else {
+                                                val (cleanMsgText, embeddedTracks) = remember(turn.content) { extractLorraineChatTracks(turn.content) }
                                                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    LorraineMarkdown(turn.content, copy = {
-                                                        context.getSystemService(ClipboardManager::class.java)
-                                                            .setPrimaryClip(ClipData.newPlainText("Lorraine", it))
-                                                    }, save = { type, code ->
-                                                        val extension = when (type.lowercase()) {
-                                                            "python", "py" -> "py"
-                                                            "bash", "sh" -> "sh"
-                                                            "javascript", "js" -> "js"
-                                                            "kotlin", "kt" -> "kt"
-                                                            "json", "csv", "html", "css", "md" -> type.lowercase()
-                                                            else -> "txt"
+                                                    if (cleanMsgText.isNotBlank()) {
+                                                        LorraineMarkdown(cleanMsgText, copy = {
+                                                            context.getSystemService(ClipboardManager::class.java)
+                                                                .setPrimaryClip(ClipData.newPlainText("Lorraine", it))
+                                                        }, save = { type, code ->
+                                                            val extension = when (type.lowercase()) {
+                                                                "python", "py" -> "py"
+                                                                "bash", "sh" -> "sh"
+                                                                "javascript", "js" -> "js"
+                                                                "kotlin", "kt" -> "kt"
+                                                                "json", "csv", "html", "css", "md" -> type.lowercase()
+                                                                else -> "txt"
+                                                            }
+                                                            downloadFile(extension, code)
+                                                        })
+                                                    }
+                                                    embeddedTracks.forEach { track ->
+                                                        val isDownloading = downloadingSongIds.contains(track.id)
+                                                        Surface(
+                                                            shape = RoundedCornerShape(18.dp),
+                                                            color = colors.surfaceContainerHigh,
+                                                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                            ) {
+                                                                com.lormusic.app.ui.components.SongArtwork(
+                                                                    seed = track.coverColorSeed,
+                                                                    albumArtUri = track.albumArtUri,
+                                                                    songUri = track.uri,
+                                                                    cornerRadius = 12.dp,
+                                                                    modifier = Modifier.size(48.dp)
+                                                                )
+                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                    Text(
+                                                                        text = track.title,
+                                                                        style = MaterialTheme.typography.titleSmall,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                        color = colors.onSurface
+                                                                    )
+                                                                    Text(
+                                                                        text = track.artist,
+                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                        color = colors.onSurfaceVariant
+                                                                    )
+                                                                }
+                                                                IconButton(onClick = { onPlayChatTrack(track) }) {
+                                                                    Icon(Icons.Filled.PlayArrow, null, tint = colors.primary)
+                                                                }
+                                                                FilledTonalIconButton(
+                                                                    enabled = !isDownloading,
+                                                                    onClick = { onDownloadChatTrack(track) }
+                                                                ) {
+                                                                    if (isDownloading) {
+                                                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                                                    } else {
+                                                                        Icon(Icons.Filled.Download, null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                                                                    }
+                                                                }
+                                                            }
                                                         }
-                                                        downloadFile(extension, code)
-                                                    })
+                                                    }
                                                     if (turn.remoteImages.isNotEmpty()) {
                                                         androidx.compose.foundation.lazy.LazyRow(
                                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1194,6 +1496,9 @@ internal fun LorraineScreen(
                                             }
                                         }
                                     }
+                                    item(key = "fly_up_spacer") {
+                                        Spacer(Modifier.fillParentMaxHeight(0.55f))
+                                    }
                                 }
                             }
                         }
@@ -1234,6 +1539,38 @@ internal fun LorraineScreen(
                                     )
                                 }
                             }
+                            Box(modifier = Modifier.align(Alignment.Center)) {
+                                val arrowRot by animateFloatAsState(
+                                    targetValue = if (showReasoningMenu) 180f else 0f,
+                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                                    label = "reasoningArrow"
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .bubble(CircleShape)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = !busy) { showReasoningMenu = !showReasoningMenu }
+                                        .padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = reasoningLevel.labelRu,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onBackground
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = colors.onBackground.copy(alpha = 0.75f),
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .graphicsLayer { rotationZ = arrowRot }
+                                    )
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
@@ -1245,6 +1582,7 @@ internal fun LorraineScreen(
                                     enabled = !busy && recording == null,
                                     onClick = {
                                         chatId = LorraineThread().id
+                                        LorraineStore.markChatInteraction(context, onHome = true)
                                         input = ""
                                         feedback = null
                                         attachment = null
@@ -1266,6 +1604,105 @@ internal fun LorraineScreen(
                                     modifier = Modifier.size(46.dp)
                                 ) {
                                     Icon(Icons.Filled.MoreHoriz, ui.chats, Modifier.size(24.dp), tint = colors.onBackground)
+                                }
+                            }
+                        }
+                        if (showReasoningMenu) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null
+                                    ) { showReasoningMenu = false }
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = showReasoningMenu,
+                            enter = fadeIn(tween(180)) + scaleIn(
+                                initialScale = 0.88f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f)
+                            ),
+                            exit = fadeOut(tween(140)) + scaleOut(
+                                targetScale = 0.90f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = tween(140)
+                            ),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 60.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(min = 250.dp, max = 290.dp)
+                                    .clip(RoundedCornerShape(26.dp))
+                                    .then(
+                                        if (enableBlur) {
+                                            Modifier.hazeEffect(
+                                                state = haze,
+                                                style = dev.chrisbanes.haze.HazeStyle(
+                                                    backgroundColor = colors.surfaceContainerHigh,
+                                                    blurRadius = 26.dp,
+                                                    tint = dev.chrisbanes.haze.HazeTint(colors.surfaceContainerHigh.copy(alpha = 0.72f))
+                                                )
+                                            )
+                                        } else {
+                                            Modifier.background(colors.surfaceContainerHigh)
+                                        }
+                                    )
+                                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "Уровень рассуждений",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                                )
+                                LorraineReasoningLevel.entries.forEachIndexed { idx, level ->
+                                    val selected = level == reasoningLevel
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                LorraineStore.updateReasoningLevel(context, level)
+                                                showReasoningMenu = false
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = level.labelRu,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) colors.primary else colors.onSurface
+                                            )
+                                            Text(
+                                                text = level.descRu,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant
+                                            )
+                                        }
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    if (idx < LorraineReasoningLevel.entries.lastIndex) {
+                                        HorizontalDivider(
+                                            color = colors.outlineVariant.copy(alpha = 0.22f),
+                                            modifier = Modifier.padding(horizontal = 16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1362,7 +1799,9 @@ internal fun LorraineScreen(
                                         else -> "5-day limit reached · Full reset in $resetDur"
                                     }
                                 }
-                                Row(
+                                val availableResets = com.lormusic.app.data.LorAccountManager.currentUser?.limitResets ?: 0
+                                var resettingNow by remember { mutableStateOf(false) }
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = 10.dp)
@@ -1370,21 +1809,54 @@ internal fun LorraineScreen(
                                         .background(colors.surfaceContainerHigh.copy(alpha = 0.85f))
                                         .clickable { showLimitsSheet = true }
                                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = colors.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = limitMsg,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 2
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = colors.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = limitMsg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    if (availableResets > 0 && com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                                        Button(
+                                            enabled = !resettingNow,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                resettingNow = true
+                                                scope.launch {
+                                                    com.lormusic.app.data.LorAccountManager.useLorraineLimitReset(context)
+                                                        .onSuccess {
+                                                            nowMs = System.currentTimeMillis()
+                                                        }
+                                                    resettingNow = false
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = when (language) {
+                                                    "ru" -> "Сбросить лимит (доступно: $availableResets)"
+                                                    "kk" -> "Лимитті сбростау (қалды: $availableResets)"
+                                                    "uk" -> "Скинути ліміт (доступно: $availableResets)"
+                                                    "de" -> "Limit zurücksetzen (verfügbar: $availableResets)"
+                                                    "pl" -> "Resetuj limit (dostępne: $availableResets)"
+                                                    else -> "Reset limit (available: $availableResets)"
+                                                },
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             val fileLabel = beta190Text("Выбрать файл", "Choose file", "Вибрати файл", "Datei auswählen", "Wybierz plik")
@@ -1663,4 +2135,53 @@ private fun NewChatIcon(color: Color, modifier: Modifier = Modifier) {
         val penEnd = androidx.compose.ui.geometry.Offset(size.width * 0.86f, size.height * 0.14f)
         drawLine(color = color, start = penStart, end = penEnd, strokeWidth = stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
+}
+
+private fun encodeLorraineChatTrack(song: com.lormusic.app.model.Song): String {
+    val o = JSONObject()
+        .put("id", song.id)
+        .put("title", song.title)
+        .put("artist", song.artist)
+        .put("album", song.album)
+        .put("durationMs", song.durationMs)
+        .put("uri", song.uri)
+        .put("coverColorSeed", song.coverColorSeed)
+        .put("albumArtUri", song.albumArtUri ?: "")
+        .put("isRemoteYt", song.isRemoteYt || song.id.startsWith("yt_") || song.uri.startsWith("yt://"))
+        .put("isRemoteSc", song.isRemoteSc || song.id.startsWith("sc_") || song.uri.startsWith("sc://"))
+    return android.util.Base64.encodeToString(o.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+}
+
+private val LOR_TRACK_REGEX = Regex("\\[\\[LOR_TRACK:([A-Za-z0-9+/=_-]+)]]")
+
+private fun extractLorraineChatTracks(raw: String): Pair<String, List<com.lormusic.app.model.Song>> {
+    val tracks = mutableListOf<com.lormusic.app.model.Song>()
+    val cleaned = LOR_TRACK_REGEX.replace(raw) { m ->
+        runCatching {
+            val b64 = m.groupValues[1]
+            val json = String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+            val o = JSONObject(json)
+            val tid = o.optString("id")
+            val uri = o.optString("uri")
+            if (tid.isNotBlank() && uri.isNotBlank()) {
+                tracks.add(
+                    com.lormusic.app.model.Song(
+                        id = tid,
+                        title = o.optString("title", "Track"),
+                        artist = o.optString("artist", "Unknown"),
+                        album = o.optString("album", ""),
+                        durationMs = o.optLong("durationMs", 0L),
+                        uri = uri,
+                        coverColorSeed = o.optInt("coverColorSeed", tid.hashCode()),
+                        albumArtUri = o.optString("albumArtUri").takeIf { it.isNotBlank() },
+                        isLocal = false,
+                        isRemoteYt = o.optBoolean("isRemoteYt", tid.startsWith("yt_")),
+                        isRemoteSc = o.optBoolean("isRemoteSc", tid.startsWith("sc_"))
+                    )
+                )
+            }
+        }
+        ""
+    }.trim()
+    return cleaned to tracks
 }

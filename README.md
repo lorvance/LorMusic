@@ -1,6 +1,8 @@
+<div align="center">
+
 # 🎵 LorMusic
 
-> **Modern, expressive Android music player crafted with Kotlin, Jetpack Compose, Material 3 Expressive, and AndroidX Media3 (ExoPlayer).**
+**Modern Android & Desktop music player with unified streaming, cloud sync, social profiles, Liquid Glass UI, and built-in Lorraine AI.**
 
 [![Android](https://img.shields.io/badge/Platform-Android_8.0+-3DDC84.svg?logo=android&logoColor=white)](https://android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF.svg?logo=kotlin&logoColor=white)](https://kotlinlang.org)
@@ -9,104 +11,91 @@
 [![Releases](https://img.shields.io/github/v/release/Lorvance/LorMusic?logo=github&color=blue)](https://github.com/Lorvance/LorMusic/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
----
+*English • [Русская версия](#-русская-версия)*
 
-## 🌟 Features
-
-### 🎧 3-in-1 Media Streaming & Local Library
-- **📁 Local Media**:
-  - High-performance MediaStore scanner with lossless artwork extraction and folder hierarchy navigation.
-  - Built-in synthwave cover fallback generator for tracks without embedded art.
-- **▶️ YouTube Music**:
-  - Personalized feeds, trending charts, mood filters, and "My Wave" recommendation stream.
-  - Secure browser-based Google authorization.
-  - Offline song downloads with embedded metadata and high-resolution cover artwork.
-  - Direct share sheet integration.
-- **☁️ SoundCloud**:
-  - Full SoundCloud catalog search, trending tracks by genre, Daily Drops, and Weekly Wave.
-  - High-quality audio streaming via Media3 ExoPlayer HLS.
-  - Personal profile support: view liked tracks, avatar, track counts, and followers.
-  - In-app login via WebView or auth token.
-  - Direct track downloading and link sharing.
-
-### 🔀 Unified Playlists & Favorites
-- Combine tracks from **Local Device**, **YouTube Music**, and **SoundCloud** into seamless custom playlists.
-- Automatic gapless transitions between local audio files and remote streams.
-- **Unified Favorites**: A single dedicated hub for favorite tracks across all platforms.
-
-### 🎨 Material 3 Expressive & Liquid Glass Design
-- **Material You Dynamic Theming**: Monet color palette dynamically generated from the user's wallpaper.
-- **Apple Liquid Glass & Frosted Blur**: Hardware-accelerated real-time blur (`RenderEffect` / `Haze`) with customizable intensity.
-- **Expressive Motion**: Organic shape morphing for playback controls, squiggly animated wave seekbar, and fluid swipe navigation.
-- **Customizable Search Placement**: Quick toggle between top bar or bottom navigation bar search.
-
-### 🎭 Dynamic App Icon Switcher & Splash Animations
-- Choose between multiple launcher icons directly in settings (**Default**, **Minimalism**, **Classic**).
-- Matching launch animations tailored to each icon style (Equalizer pulse, Retro flying ball, Bouncing sphere).
-
-### 🏷️ Built-in Tag Editor & TagFix
-- Edit song title, artist, album name, and custom cover art directly within the app.
-- **TagFix**: Automatic filename cleanup, audio artifact removal, and metadata recovery.
-
-### 🔄 In-App Auto-Updater
-- Direct update checks and releases notifications from GitHub.
-- Floating update card with native background blur and built-in APK installer.
+</div>
 
 ---
 
-## 🏗️ Architecture & Tech Stack
+## ✨ What Makes LorMusic Different
 
-LorMusic follows modern Android architectural recommendations and unidirectional data flow (MVI / StateFlow):
+### 🎧 Unified Music Catalog & Local Library
+- **LorMusic Catalog (YouTube Music + SoundCloud)**: Search, stream, and download tracks from both platforms in a single unified interface with source badges.
+- **Local Media**: Fast MediaStore scanner, folder view, synthwave fallback covers, built-in **Tag Editor** & **TagFix** metadata cleaner.
+- **Unified Playlists & Favorites**: Mix local files and online tracks in the same playlist with seamless gapless playback, or publish any playlist to **Public Playlists**.
+- **Playlist Crafting**: Generate personalized 25-track playlists based on your listening history.
+- **Server-Side Automix**: Smooth crossfade transitions powered by the LorMusic server.
+- **Rich Lyrics & Artist Profiles**: Fullscreen animated lyrics with living artwork, automatic **Explicit (E)** detection, and redesigned artist pages.
 
-- **UI Layer**: [Jetpack Compose](https://developer.android.com/jetpack/compose) with [Material 3 Expressive](https://m3.material.io).
-- **Audio Engine**: [AndroidX Media3 ExoPlayer](https://developer.android.com/media/media3) + HLS playback running inside a foreground `MediaSessionService` with lockscreen controls.
-- **Networking**: OkHttp 4, native JSON parsing, YouTube Music API client, and SoundCloud streaming engine.
-- **Storage & State**: DataStore Preferences and MediaStore content resolvers.
-- **Image Loading**: [Coil 3](https://coil-kt.github.io/coil/) with crossfade transitions and custom decoders.
-- **Internationalization**: Full localization for English (`en`), Russian (`ru`), and Ukrainian (`uk`).
+### ☁️ LorMusic Accounts & Cloud Sync
+- **Multiple Sign-In Methods**: Google OAuth, GitHub OAuth, Email verification code, or instant **QR Code** login between devices.
+- **Cross-Device Sync**: Listening history, favorites, playlists, recommendations, and Lorraine AI chats sync via LorMusic servers.
+- **Device Management & Backups**: View active sessions, sign out remotely, and back up app settings to the cloud or locally.
+
+### 🤖 Lorraine AI Assistant
+- **Built-In Music & Web AI**: Ask questions, control playback, inspect your library, or ask Lorraine to find and send downloadable tracks directly in chat.
+- **Reasoning Levels**: Switch between *Light*, *Medium*, and *High* reasoning modes.
+- **GitHub & Web Search Engine**: Inspect repositories, commits, releases, contributors, and user profiles right from chat.
+
+### 👥 Social & Community
+- **Customizable Profiles**: Avatars, video/GIF banners (up to 30s) with cropping, bio, unique user ID, playable pinned favorite track, gradient nicknames, custom RGB/gradient backgrounds, and interactive achievement badges.
+- **Public Playlists**: Publish playlists with online tracks and discover playlists created by other users.
+- **News & Discussions**: Built-in news feed with fullscreen chat-style comments, swipe-to-reply, photo attachments, and instant update/news notifications.
+- **Mini-Game**: Play Cat Checkers right in the app.
+
+### 🎨 Liquid Glass & Expressive Customization
+- **Material 3 Expressive + Liquid Glass**: Dynamic Material You colors, real-time frosted blur, parallax effects, predictive back gestures, and fluid `LiquidWindow` transitions.
+- **iOS & Expressive Controls**: Switchable iOS-style playback buttons (including MiniPlayer), seekbar styles, volume slider, auto-hiding navigation bar, and animated wave progress bar.
+- **Emoji Store & App Icons**: Download custom emoji packs from LorMusic servers or revert to system emojis; switch launcher icons (including iOS style) with matching splash animations.
+
+### 🖥️ LorMusic Desktop
+- Companion desktop client available in the [`Desktop/`](Desktop) directory *(version 1.10.0 is the final release — Desktop development is temporarily frozen)*.
 
 ---
 
-## 🛠️ Building & Developing
+## 🏗️ Tech Stack
+- **UI**: Jetpack Compose, Material 3 Expressive, Hardware Blur (`RenderEffect` / `Haze`)
+- **Audio**: AndroidX Media3 ExoPlayer (HLS & local playback) with `MediaSessionService`
+- **Networking & Sync**: OkHttp 4, LorMusic Cloud API, YouTube Music & SoundCloud clients
+- **Images & Media**: Coil 3 (static, GIF, video frames)
+- **Localization**: English (`en`), Russian (`ru`), Ukrainian (`uk`), Kazakh (`kk`), German (`de`), Polish (`pl`)
 
-### Requirements:
-- Android Studio Ladybug (2024.2.1+) or newer
-- JDK 17
-- Android SDK 35 / compileSdk 35
-- Min SDK 26 (Android 8.0 Oreo+)
+---
 
-### Build from Command Line:
+## 🛠️ Building from Source
+
+**Requirements:** Android Studio Ladybug+, JDK 17, Android SDK 35 (Min SDK 26 / Android 8.0+)
+
 ```bash
-# Clone the repository
 git clone https://github.com/Lorvance/LorMusic.git
 cd LorMusic
-
-# Build Release APK
 ./gradlew assembleRelease
-
-# Output APK path:
-# app/build/outputs/apk/release/app-release.apk
 ```
 
 ---
 
-## 🇷🇺 Русская версия (Описание на русском)
+## 👥 Contributors
+- **[Lorvance](https://github.com/Lorvance)** — Creator & Lead Developer
+- **[AkezhanWithMotorola](https://github.com/AkezhanWithMotorola)** — Contributor
+- **[lembelen322](https://github.com/lembelen322)** — Contributor
+- **Claude** — AI Contributor
 
-**LorMusic** — современный музыкальный плеер для Android с эстетикой Material 3 Expressive, поддержкой стриминговых сервисов, общими плейлистами и глубокой кастомизацией.
+---
 
-### Ключевые возможности:
-- **3 источника медиа**:
-  - **Локальная музыка**: быстрое сканирование, папочный вид, генератор обложек, редактирование тегов.
-  - **YouTube Music**: персональные подборки, «Моя волна», чарты, скачивание песен с тегами и обложками, вход через Google.
-  - **SoundCloud**: поиск треков, жанровые чарты, Daily Drops, профиль пользователя, скачивание треков и экспорт ссылок.
-- **Общие плейлисты и избранное**: объединяйте локальные треки, YouTube Music и SoundCloud в единые плейлисты с бесшовным переключением.
-- **Дизайн Material 3 Expressive и Liquid Glass**: адаптивные цвета Material You под обои рабочего стола, эффекты матового стекла и размытия (Blur), анимированный волнистый слайдер.
-- **Смена иконок приложения**: Стандартная, Минимализм и Классика (Old) с уникальными анимациями запуска.
-- **Встроенный TagFix**: интеллектуальное авто-исправление тегов и очистка названий файлов.
-- **Автоапдейтер**: проверка и установка обновлений прямо из приложения с карточкой на фоне размытия.
-- **Полная локализация**: русский, украинский и английский языки.
+## 🇷🇺 Русская версия
+
+**LorMusic** — современный музыкальный плеер для Android и Desktop в стиле Material 3 Expressive и Liquid Glass с единым каталогом музыки, облачной синхронизацией, профилями и встроенным ИИ-ассистентом Lorraine.
+
+### Основные возможности
+- **Единый каталог + локальная музыка**: треки из YouTube Music и SoundCloud в одном интерфейсе с метками источников, локальная медиатека с папочным видом, редактором тегов и **TagFix**.
+- **Общие плейлисты и крафтинг**: объединяйте локальные и онлайн-треки, превращайте свои плейлисты в публичные, собирайте авто-плейлисты на 25 треков и пользуйтесь серверным **Automix**.
+- **Аккаунты и облако LorMusic**: вход через Google, GitHub, почту или QR-код; синхронизация истории, избранного, плейлистов, чатов Lorraine и управление устройствами.
+- **Lorraine AI**: встроенный ассистент с уровнями рассуждения, поиском в интернете и по GitHub, управлением воспроизведением и скачиванием треков прямо в чат.
+- **Сообщество**: кастомные профили (видео/GIF-баннеры, цветные ники и фоны, бейджи, любимый трек), публичные плейлисты, новости с чат-комментариями и шашки с котом.
+- **Глубокая кастомизация**: Material You, Liquid Glass, параллакс, магазин эмодзи, стили кнопок и ползунков (включая iOS), смена иконок приложения, новые тексты песен и профили артистов.
+- **Языки**: русский, английский, украинский, казахский, немецкий и польский.
 
 ---
 
 ## 📄 License
-This project is licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
+Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).

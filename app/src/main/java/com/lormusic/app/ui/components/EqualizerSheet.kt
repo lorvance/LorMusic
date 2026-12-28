@@ -143,7 +143,7 @@ fun EqualizerSheet(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
                         ) {
                             Text(
-                                text = "5-полосный эквалайзер",
+                                text = com.lormusic.app.model.lText("5-полосный эквалайзер", "5-band equalizer", "5-смуговий еквалайзер", "5-Band-Equalizer", "5-pasmowy korektor"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -221,7 +221,7 @@ fun EqualizerSheet(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "Усиление баса (Bass Boost)",
+                                        text = com.lormusic.app.model.lText("Усиление баса (Bass Boost)", "Bass Boost", "Підсилення баса (Bass Boost)", "Bass Boost", "Podbicie basu (Bass Boost)"),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -262,7 +262,7 @@ fun EqualizerSheet(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = "Объёмный звук (Virtualizer)",
+                                        text = com.lormusic.app.model.lText("Объёмный звук (Virtualizer)", "Surround Sound (Virtualizer)", "Об'ємний звук (Virtualizer)", "Raumklang (Virtualizer)", "Dźwięk przestrzenny (Virtualizer)"),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )

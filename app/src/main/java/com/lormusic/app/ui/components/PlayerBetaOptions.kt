@@ -7,6 +7,8 @@ internal var blurredCover by mutableStateOf(false)
     private set
 internal var classicSlider by mutableStateOf(false)
     private set
+internal var iosSlider by mutableStateOf(false)
+    private set
 
 @Composable
 internal fun PlayerBetaPreferences() {
@@ -15,6 +17,7 @@ internal fun PlayerBetaPreferences() {
         val prefs = context.getSharedPreferences("player_beta_190", 0)
         blurredCover = prefs.getBoolean("blurred_cover", true)
         classicSlider = prefs.getBoolean("classic_slider", false)
+        iosSlider = prefs.getBoolean("ios_slider", false)
     }
 }
 
@@ -22,6 +25,7 @@ internal fun savePlayerBetaOption(context: android.content.Context, key: String,
     when (key) {
         "blurred_cover" -> blurredCover = enabled
         "classic_slider" -> classicSlider = enabled
+        "ios_slider" -> iosSlider = enabled
     }
     context.getSharedPreferences("player_beta_190", 0).edit().putBoolean(key, enabled).apply()
 }

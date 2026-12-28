@@ -796,7 +796,7 @@ val StringsRu = AppStrings(
     moodNightVibe = "Ночной вайб",
     moodInstrumental = "Инструментал",
     refreshStream = "Обновить поток",
-    ytSearchHeader = "Поиск YouTube Music",
+    ytSearchHeader = "Поиск песен",
     ytSearchPlaceholder = "Поиск…",
     tagFixTitle = "TagFix • Умное исправление тегов",
     tagFixConfirmTitle = "Подтверждение TagFix",
@@ -820,13 +820,13 @@ val StringsRu = AppStrings(
     ytLibraries = "Библиотеки",
     ytMyWave = "Поток",
     searchInLibrary = "Поиск в медиатеке",
-    searchInYtMusic = "Поиск YouTube Music",
+    searchInYtMusic = "Поиск песен",
     googleSignInTitle = "Вход в YouTube Music (Google)",
     googleSignInSubtitle = "Войдите в аккаунт Google — синхронизация включится автоматически",
     googleConnectedDesc = "Аккаунт Google подключён к YouTube Music. История прослушиваний (Ресенты), лайки («Мне нравится») и рекомендации синхронизируются напрямую через YouTube Music Innertube API.",
     syncingWithGoogle = "Синхронизация с аккаунтом Google…",
     loadingYtFeed = "Загружаем персональную ленту YouTube Music…",
-    ytLibrariesTitle = "Библиотеки YT Music",
+    ytLibrariesTitle = "Библиотека",
     ytLibrariesSubtitle = "Твои плейлисты, избранное и сохранённые треки",
     myPlaylistsCount = "Мои плейлисты (%d)",
     tracksCountFormat = "%d треков",
@@ -898,7 +898,7 @@ val StringsRu = AppStrings(
         unifiedPlaylist = "Общий плейлист",
         createUnifiedPlaylist = "Создать общий плейлист",
         unifiedPlaylistInfoTitle = "Общие плейлисты",
-        unifiedPlaylistInfoDesc = "Общие плейлисты позволяют объединять треки из YouTube Music, SoundCloud и устройства в единые списки с бесшовным воспроизведением.",
+        unifiedPlaylistInfoDesc = "Общие плейлисты объединяют локальную музыку с устройства и онлайн-музыку в единые списки с бесшовным воспроизведением.",
         unifiedFavorites = "Общее избранное",
         addToUnifiedPlaylist = "Добавить в общий плейлист",
         scTrendingByGenre = "В тренде по жанрам",
@@ -1163,7 +1163,7 @@ val StringsEn = AppStrings(
     moodNightVibe = "Night vibe",
     moodInstrumental = "Instrumental",
     refreshStream = "Refresh stream",
-    ytSearchHeader = "YouTube Music Search",
+    ytSearchHeader = "Song Search",
     ytSearchPlaceholder = "Search…",
     tagFixTitle = "TagFix • Smart tag recovery",
     tagFixConfirmTitle = "TagFix Confirmation",
@@ -1187,13 +1187,13 @@ val StringsEn = AppStrings(
     ytLibraries = "Libraries",
     ytMyWave = "Flow",
     searchInLibrary = "Search in library",
-    searchInYtMusic = "Search YouTube Music",
+    searchInYtMusic = "Search songs",
     googleSignInTitle = "Sign in to YouTube Music (Google)",
     googleSignInSubtitle = "Sign in to Google account — sync will start automatically",
     googleConnectedDesc = "Google account connected to YouTube Music. Listening history, likes, and recommendations sync directly via YouTube Music Innertube API.",
     syncingWithGoogle = "Syncing with Google account…",
     loadingYtFeed = "Loading personal YouTube Music feed…",
-    ytLibrariesTitle = "YT Music Libraries",
+    ytLibrariesTitle = "Library",
     ytLibrariesSubtitle = "Your playlists, favorites, and saved tracks",
     myPlaylistsCount = "My playlists (%d)",
     tracksCountFormat = "%d tracks",
@@ -1265,7 +1265,7 @@ val StringsEn = AppStrings(
         unifiedPlaylist = "Unified Playlist",
         createUnifiedPlaylist = "Create Unified Playlist",
         unifiedPlaylistInfoTitle = "Unified Playlists",
-        unifiedPlaylistInfoDesc = "Unified playlists allow combining tracks from YouTube Music, SoundCloud, and your device into single playlists with seamless playback.",
+        unifiedPlaylistInfoDesc = "Unified playlists combine local music from your device and online music into single playlists with seamless playback.",
         unifiedFavorites = "Unified Favorites",
         addToUnifiedPlaylist = "Add to unified playlist",
         scTrendingByGenre = "Trending by genre",
@@ -1577,7 +1577,7 @@ val StringsUk = AppStrings(
     moodNightVibe = "Нічний вайб",
     moodInstrumental = "Інструментал",
     refreshStream = "Оновити потік",
-    ytSearchHeader = "Пошук YouTube Music",
+    ytSearchHeader = "Пошук пісень",
     ytSearchPlaceholder = "Пошук…",
     tagFixTitle = "TagFix • Розумне виправлення тегів",
     tagFixConfirmTitle = "Підтвердження TagFix",
@@ -1601,13 +1601,13 @@ val StringsUk = AppStrings(
     ytLibraries = "Бібліотеки",
     ytMyWave = "Потік",
     searchInLibrary = "Пошук у медіатеці",
-    searchInYtMusic = "Пошук YouTube Music",
+    searchInYtMusic = "Пошук пісень",
     googleSignInTitle = "Вхід у YouTube Music (Google)",
     googleSignInSubtitle = "Увійдіть в обліковий запис Google — синхронізація увімкнеться автоматично",
     googleConnectedDesc = "Обліковий запис Google підключено до YouTube Music. Історія прослуховувань, уподобання та рекомендації синхронізуються напряму через YouTube Music Innertube API.",
     syncingWithGoogle = "Синхронізація з обліковим записом Google…",
     loadingYtFeed = "Завантажуємо персональну стрічку YouTube Music…",
-    ytLibrariesTitle = "Бібліотеки YT Music",
+    ytLibrariesTitle = "Бібліотека",
     ytLibrariesSubtitle = "Твої плейлісти, улюблене та збережені треки",
     myPlaylistsCount = "Мої плейлісти (%d)",
     tracksCountFormat = "%d треків",
@@ -1679,7 +1679,7 @@ val StringsUk = AppStrings(
         unifiedPlaylist = "Спільний плейлист",
         createUnifiedPlaylist = "Створити спільний плейлист",
         unifiedPlaylistInfoTitle = "Спільні плейлисти",
-        unifiedPlaylistInfoDesc = "Спільні плейлисти дозволяють об'єднувати треки з YouTube Music, SoundCloud та пристрою в єдині списки з безшовним відтворенням.",
+        unifiedPlaylistInfoDesc = "Спільні плейлисти поєднують локальну музику з пристрою та онлайн-музику в єдині списки з безшовним відтворенням.",
         unifiedFavorites = "Спільне обране",
         addToUnifiedPlaylist = "Додати до спільного плейлиста",
         scTrendingByGenre = "У тренді за жанрами",
@@ -1991,7 +1991,7 @@ val StringsPl = AppStrings(
     moodNightVibe = "Nocny klimat",
     moodInstrumental = "Instrumentalne",
     refreshStream = "Odśwież strumień",
-    ytSearchHeader = "Wyszukiwanie YouTube Music",
+    ytSearchHeader = "Wyszukiwanie utworów",
     ytSearchPlaceholder = "Szukaj…",
     tagFixTitle = "TagFix • Inteligentna naprawa tagów",
     tagFixConfirmTitle = "Potwierdzenie TagFix",
@@ -2015,13 +2015,13 @@ val StringsPl = AppStrings(
     ytLibraries = "Biblioteki",
     ytMyWave = "Strumień",
     searchInLibrary = "Szukaj w bibliotece",
-    searchInYtMusic = "Szukaj w YouTube Music",
+    searchInYtMusic = "Szukaj utworów",
     googleSignInTitle = "Logowanie do YouTube Music (Google)",
     googleSignInSubtitle = "Zaloguj się na konto Google — synchronizacja włączy się automatycznie",
     googleConnectedDesc = "Konto Google połączone z YouTube Music. Historia odsłuchań, polubienia i rekomendacje są synchronizowane bezpośrednio przez YouTube Music Innertube API.",
     syncingWithGoogle = "Synchronizowanie z kontem Google…",
     loadingYtFeed = "Ładowanie spersonalizowanego kanału YouTube Music…",
-    ytLibrariesTitle = "Biblioteki YT Music",
+    ytLibrariesTitle = "Biblioteka",
     ytLibrariesSubtitle = "Twoje playlisty, ulubione i zapisane utwory",
     myPlaylistsCount = "Moje playlisty (%d)",
     tracksCountFormat = "%d utworów",
@@ -2093,7 +2093,7 @@ val StringsPl = AppStrings(
         unifiedPlaylist = "Wspólna playlista",
         createUnifiedPlaylist = "Utwórz wspólną playlistę",
         unifiedPlaylistInfoTitle = "Wspólne playlisty",
-        unifiedPlaylistInfoDesc = "Wspólne playlisty pozwalają łączyć utwory z YouTube Music, SoundCloud i urządzenia w jedną listę z płynnym odtwarzaniem.",
+        unifiedPlaylistInfoDesc = "Wspólne playlisty łączą muzykę lokalną z urządzenia oraz muzykę online w jedną listę z płynnym odtwarzaniem.",
         unifiedFavorites = "Wspólne ulubione",
         addToUnifiedPlaylist = "Dodaj do wspólnej playlisty",
         scTrendingByGenre = "Na czasie według gatunków",
@@ -2222,3 +2222,43 @@ fun resolveStrings(language: AppLanguage): AppStrings {
 }
 
 val LocalStrings = staticCompositionLocalOf { StringsRu }
+
+@Volatile
+var activeAppStrings: AppStrings = StringsRu
+
+@androidx.compose.runtime.Composable
+fun betaText(
+    ru: String,
+    en: String,
+    uk: String = ru,
+    de: String = en,
+    pl: String = en
+): String = when (LocalStrings.current) {
+    StringsRu, StringsRandom -> ru
+    StringsUk -> uk
+    StringsDe -> de
+    StringsPl -> pl
+    else -> en
+}
+
+fun lText(
+    ru: String,
+    en: String,
+    uk: String = ru,
+    de: String = en,
+    pl: String = en
+): String = activeAppStrings.localizedChoice(ru, en, uk, de, pl)
+
+fun AppStrings.localizedChoice(
+    ru: String,
+    en: String,
+    uk: String = ru,
+    de: String = en,
+    pl: String = en
+): String = when (this) {
+    StringsRu, StringsRandom -> ru
+    StringsUk -> uk
+    StringsDe -> de
+    StringsPl -> pl
+    else -> en
+}

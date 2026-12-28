@@ -70,7 +70,7 @@ internal class LorraineHistory(private val context: Context) {
         return data.toString("UTF-8")
     }
 
-    private fun encode(chats: List<LorraineThread>): ByteArray {
+    internal fun encode(chats: List<LorraineThread>): ByteArray {
         val array = JSONArray()
         chats.forEach { chat ->
             val messages = JSONArray()
@@ -94,7 +94,7 @@ internal class LorraineHistory(private val context: Context) {
             .also { require(it.size <= 12 * 1024 * 1024) }
     }
 
-    private fun decode(json: String): List<LorraineThread> {
+    internal fun decode(json: String): List<LorraineThread> {
         val root = JSONObject(json)
         require(root.getInt("version") == 1)
         val chats = root.getJSONArray("chats")

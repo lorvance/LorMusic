@@ -67,6 +67,7 @@ data class SavedState(
     var lastSong: String? = null,
     var lastPosition: Long = 0,
     var downloadFolder: String = File(System.getProperty("user.home"), "Music/LorMusic").path,
+    var freezeNotice110Seen: Boolean = false,
 )
 
 object Library {

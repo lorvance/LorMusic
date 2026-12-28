@@ -13,3 +13,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "LorMusic"
 include(":app")
+include(":llib")

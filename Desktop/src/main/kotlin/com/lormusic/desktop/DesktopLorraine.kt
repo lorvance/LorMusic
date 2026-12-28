@@ -172,7 +172,11 @@ private fun askLorraine(messages: List<Turn>, webContext: String = ""): Pair<Str
         }
         history.put(obj)
     }
-    val bodyObj = JSONObject().put("messages", history)
+    val lvl = DesktopLorraineStore.reasoningLevel
+    val bodyObj = JSONObject()
+        .put("messages", history)
+        .put("max_tokens", lvl.maxTokens)
+        .put("reasoning_effort", lvl.id)
     if (!useOwn && sysParts.isNotEmpty()) {
         bodyObj.put("extra_system", sysParts.joinToString("\n\n"))
     }
@@ -187,7 +191,9 @@ private fun askLorraine(messages: List<Turn>, webContext: String = ""): Pair<Str
     }
     val request = reqBuilder.POST(HttpRequest.BodyPublishers.ofString(bodyObj.toString())).build()
     val response = chatClient.send(request, HttpResponse.BodyHandlers.ofString())
-    check(response.statusCode() == 200)
+    if (response.statusCode() !in 200..299) {
+        throw IllegalStateException("HTTP ${response.statusCode()}: ${response.body().take(280)}")
+    }
     val content = JSONObject(response.body()).getJSONArray("choices")
         .getJSONObject(0).getJSONObject("message").getString("content")
     val rawReply = runCatching { JSONObject(content).getString("reply") }.getOrDefault(content)

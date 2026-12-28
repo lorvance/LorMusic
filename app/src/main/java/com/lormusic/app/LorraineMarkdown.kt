@@ -8,8 +8,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -122,12 +129,25 @@ private fun splitTableRow(raw: String): List<String> =
 internal fun LorraineMarkdown(text: String, copy: (String) -> Unit, save: (String, String) -> Unit) {
     val palette = MaterialTheme.colorScheme
     val codeBg = palette.surfaceContainerHighest.copy(alpha = 0.7f)
+    var previewHtml by remember { mutableStateOf<String?>(null) }
+
+    previewHtml?.let { htmlSource ->
+        LorraineHtmlPreviewDialog(
+            html = htmlSource,
+            onDismiss = { previewHtml = null }
+        )
+    }
+
     val blocks = text.split("```")
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEachIndexed { index, block ->
             if (index % 2 == 1) {
                 val type = block.substringBefore('\n', "").trim()
                 val code = block.substringAfter('\n', block).trimEnd()
+                val isHtml = type.equals("html", ignoreCase = true) ||
+                    type.equals("htm", ignoreCase = true) ||
+                    code.contains("<!doctype html", ignoreCase = true) ||
+                    code.contains("<html", ignoreCase = true)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -136,6 +156,16 @@ internal fun LorraineMarkdown(text: String, copy: (String) -> Unit, save: (Strin
                     Column(Modifier.padding(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(type.ifBlank { "Text" }, Modifier.weight(1f))
+                            if (isHtml) {
+                                TextButton(
+                                    onClick = { previewHtml = code },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Filled.Visibility, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(beta190Text("Открыть", "Preview", "Відкрити", "Vorschau", "Podgląd"), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                             IconButton({ copy(code) }) { Icon(Icons.Filled.ContentCopy, beta190Text("Копировать", "Copy", "Копіювати", "Kopieren", "Kopiuj")) }
                             IconButton({ save(type, code) }) { Icon(Icons.Filled.FileDownload, beta190Text("Скачать файл", "Download file", "Завантажити файл", "Datei herunterladen", "Pobierz plik")) }
                         }
@@ -242,6 +272,67 @@ internal fun LorraineMarkdown(text: String, copy: (String) -> Unit, save: (Strin
                         row++
                     }
                 }
+            }
+        }
+    }
+}
+
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun LorraineHtmlPreviewDialog(
+    html: String,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var webViewRef by remember { mutableStateOf<android.webkit.WebView?>(null) }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = null, tint = colors.onSurface)
+                    }
+                    Text(
+                        text = "HTML Просмотр",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f).padding(start = 4.dp)
+                    )
+                    IconButton(onClick = { webViewRef?.reload() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, tint = colors.onSurface)
+                    }
+                }
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            webViewClient = android.webkit.WebViewClient()
+                            webChromeClient = android.webkit.WebChromeClient()
+                            loadDataWithBaseURL("https://lormusic.local/", html, "text/html", "UTF-8", null)
+                            webViewRef = this
+                        }
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
             }
         }
     }

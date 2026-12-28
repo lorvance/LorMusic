@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 import java.io.File
 
 enum class DesktopLorraineProvider(
@@ -35,6 +36,15 @@ enum class DesktopLorraineProvider(
     }
 }
 
+enum class DesktopReasoningLevel(val id: String, val label: String, val maxTokens: Int) {
+    LOW("low", "Лёгкий", 900),
+    MEDIUM("medium", "Средний", 1800),
+    HIGH("high", "Высокий", 3200);
+    companion object {
+        fun fromId(id: String?): DesktopReasoningLevel = entries.firstOrNull { it.id == id } ?: MEDIUM
+    }
+}
+
 object DesktopLorraineStore {
     const val SHORT_LIMIT = 40_000
     const val LONG_LIMIT = 150_000
@@ -50,6 +60,7 @@ object DesktopLorraineStore {
     var customModel by mutableStateOf(""); private set
     var memoryEnabled by mutableStateOf(true); private set
     var webSearchEnabled by mutableStateOf(true); private set
+    var reasoningLevel by mutableStateOf(DesktopReasoningLevel.MEDIUM); private set
     var customInstructions by mutableStateOf<List<String>>(emptyList()); private set
     var memories by mutableStateOf<List<String>>(emptyList()); private set
     var limitsIntroSeen by mutableStateOf(false); private set
@@ -70,6 +81,7 @@ object DesktopLorraineStore {
                 customModel = obj.optString("customModel", "")
                 memoryEnabled = obj.optBoolean("memoryEnabled", true)
                 webSearchEnabled = obj.optBoolean("webSearchEnabled", true)
+                reasoningLevel = DesktopReasoningLevel.fromId(obj.optString("reasoningLevel", "medium"))
                 limitsIntroSeen = obj.optBoolean("limitsIntroSeen", false)
                 shortUsed = obj.optInt("shortUsed", 0).coerceAtLeast(0)
                 shortResetAt = obj.optLong("shortResetAt", 0L)
@@ -94,6 +106,7 @@ object DesktopLorraineStore {
                 .put("customModel", customModel)
                 .put("memoryEnabled", memoryEnabled)
                 .put("webSearchEnabled", webSearchEnabled)
+                .put("reasoningLevel", reasoningLevel.id)
                 .put("limitsIntroSeen", limitsIntroSeen)
                 .put("shortUsed", shortUsed)
                 .put("shortResetAt", shortResetAt)
@@ -137,6 +150,8 @@ object DesktopLorraineStore {
     fun updateCustomModel(m: String) { ensureLoaded(); customModel = m.trim(); save() }
     fun updateMemory(enabled: Boolean) { ensureLoaded(); memoryEnabled = enabled; save() }
     fun updateWebSearch(enabled: Boolean) { ensureLoaded(); webSearchEnabled = enabled; save() }
+    fun updateReasoningLevel(level: DesktopReasoningLevel) { ensureLoaded(); reasoningLevel = level; save() }
+    fun resetLimitsNow() { ensureLoaded(); shortUsed = 0; shortResetAt = 0L; longUsed = 0; longResetAt = 0L; save() }
     fun markIntroSeen() { ensureLoaded(); limitsIntroSeen = true; save() }
     fun addInstruction(s: String) { ensureLoaded(); val c = s.trim(); if (c.isNotEmpty()) { customInstructions = (customInstructions + c).distinct().take(30); save() } }
     fun removeInstruction(i: Int) { ensureLoaded(); if (i in customInstructions.indices) { customInstructions = customInstructions.filterIndexed { idx, _ -> idx != i }; save() } }
@@ -152,11 +167,33 @@ internal fun DesktopLorraineSettingsSection() {
     var showKey by remember { mutableStateOf(false) }
 
     SettingsGroup("Ассистент Lorraine") {
+        val scope = rememberCoroutineScope()
+        val resets = DesktopLorAccount.currentUser?.limitResets ?: 0
         Text(
             "3-часовой лимит: ${DesktopLorraineStore.shortRemainingPercent()}% · 5-дневный лимит: ${DesktopLorraineStore.longRemainingPercent()}%",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold
         )
+        if (DesktopLorAccount.isLoggedIn) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Сбросы лимитов: $resets", style = MaterialTheme.typography.bodySmall)
+                if (resets > 0) {
+                    FilledTonalButton(onClick = { scope.launch { DesktopLorAccount.useLorraineLimitReset() } }) {
+                        Text("Сбросить лимит")
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Рассуждение:", style = MaterialTheme.typography.bodySmall)
+            DesktopReasoningLevel.entries.forEach { lvl ->
+                FilterChip(
+                    selected = DesktopLorraineStore.reasoningLevel == lvl,
+                    onClick = { DesktopLorraineStore.updateReasoningLevel(lvl) },
+                    label = { Text(lvl.label) }
+                )
+            }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(t("Свой API-ключ"))
             Switch(DesktopLorraineStore.useOwnKey, DesktopLorraineStore::updateOwnKey)

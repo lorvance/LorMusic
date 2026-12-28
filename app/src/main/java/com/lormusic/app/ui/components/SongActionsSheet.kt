@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
@@ -60,8 +62,14 @@ import com.lormusic.app.model.LocalStrings
 import com.lormusic.app.model.Playlist
 import com.lormusic.app.model.Song
 
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+
 internal object SongActionAnchor {
     var bounds: IntRect? = null
+    var playerHaze: HazeState? = null
 }
 
 @Composable
@@ -187,7 +195,8 @@ fun SongActionsBottomSheet(
     onDeleteFromDevice: (() -> Unit)? = null,
     onOpenArtistProfile: ((String) -> Unit)? = null,
     onOpenEqualizer: (() -> Unit)? = null,
-    onOpenSpeedDialog: (() -> Unit)? = null
+    onOpenSpeedDialog: (() -> Unit)? = null,
+    onSetAsProfileTrack: (() -> Unit)? = null
 ) {
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -209,22 +218,25 @@ fun SongActionsBottomSheet(
     val dividerColor = scheme.outlineVariant.copy(alpha = 0.28f)
     val deleteRed = Color(0xFFE57373)
 
+    val activeHaze = SongActionAnchor.playerHaze ?: appHaze
     val menuSurfaceMod = when {
-        useGlass -> Modifier
+        !isPureMy && appBlur && activeHaze != null -> Modifier
             .clip(shape)
-            .liquidGlass(shape, hazeState = appHaze, enableBlur = appBlur, interactive = false)
-            .background(scheme.surfaceContainerHigh.copy(alpha = 0.42f), shape)
+            .hazeEffect(
+                state = activeHaze,
+                style = HazeStyle(
+                    backgroundColor = scheme.surfaceContainerHigh,
+                    blurRadius = 32.dp,
+                    tint = HazeTint(scheme.surfaceContainerHigh.copy(alpha = if (useGlass) 0.72f else 0.80f))
+                )
+            )
             .border(
                 width = 1.dp,
                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f))
+                    listOf(Color.White.copy(alpha = if (useGlass) 0.30f else 0.16f), Color.White.copy(alpha = 0.08f))
                 ),
                 shape = shape
             )
-        !isPureMy && appBlur && appHaze != null -> Modifier
-            .clip(shape)
-            .background(scheme.surfaceContainerHigh.copy(alpha = 0.88f), shape)
-            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
         else -> Modifier
             .clip(shape)
             .background(scheme.surfaceContainerHigh, shape)
@@ -235,40 +247,43 @@ fun SongActionsBottomSheet(
     val pivot = remember { mutableStateOf(TransformOrigin(1f, 0f)) }
     val anchorRect = remember(song.id) { SongActionAnchor.bounds }
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
-    val provider = remember(gap, anchorRect) {
-        object : PopupPositionProvider {
-            override fun calculatePosition(
-                anchorBounds: IntRect,
-                windowSize: IntSize,
-                layoutDirection: LayoutDirection,
-                popupContentSize: IntSize
-            ): IntOffset {
-                val ref = anchorRect ?: IntRect(
-                    windowSize.width - gap * 6,
-                    windowSize.height / 3,
-                    windowSize.width - gap * 2,
-                    windowSize.height / 3 + gap * 4
-                )
-                val rightAligned = ref.center.x > windowSize.width / 2
-                val candidateX = if (rightAligned) ref.right - popupContentSize.width else ref.left
-                val x = candidateX.coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap))
-                val below = ref.bottom + gap
-                val y = (if (below + popupContentSize.height <= windowSize.height - gap) below
-                    else ref.top - popupContentSize.height - gap)
-                    .coerceIn(gap, (windowSize.height - popupContentSize.height - gap).coerceAtLeast(gap))
-                pivot.value = TransformOrigin(
-                    ((ref.center.x - x).toFloat() / popupContentSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                    ((ref.center.y - y).toFloat() / popupContentSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                )
-                return IntOffset(x, y)
-            }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var menuSize by remember { mutableStateOf(IntSize.Zero) }
+    val menuOffset = remember(containerSize, menuSize, anchorRect, gap) {
+        if (containerSize.width == 0 || menuSize.width == 0) {
+            IntOffset(0, 0)
+        } else {
+            val ref = anchorRect ?: IntRect(
+                containerSize.width - gap * 6,
+                containerSize.height / 3,
+                containerSize.width - gap * 2,
+                containerSize.height / 3 + gap * 4
+            )
+            val rightAligned = ref.center.x > containerSize.width / 2
+            val candidateX = if (rightAligned) ref.right - menuSize.width else ref.left
+            val x = candidateX.coerceIn(gap, (containerSize.width - menuSize.width - gap).coerceAtLeast(gap))
+            val below = ref.bottom + gap
+            val y = (if (below + menuSize.height <= containerSize.height - gap) below
+                else ref.top - menuSize.height - gap)
+                .coerceIn(gap, (containerSize.height - menuSize.height - gap).coerceAtLeast(gap))
+            pivot.value = TransformOrigin(
+                ((ref.center.x - x).toFloat() / menuSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                ((ref.center.y - y).toFloat() / menuSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+            )
+            IntOffset(x, y)
         }
     }
 
-    Popup(
-        popupPositionProvider = provider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
+    BackHandler(enabled = true) { onDismiss() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { containerSize = it }
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
     ) {
         AnimatedVisibility(
             visibleState = visible,
@@ -281,7 +296,15 @@ fun SongActionsBottomSheet(
                 tween(150),
                 targetScale = .72f,
                 transformOrigin = pivot.value
-            )
+            ),
+            modifier = Modifier
+                .offset { menuOffset }
+                .onSizeChanged { menuSize = it }
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
             Box(
                 modifier = Modifier
@@ -514,6 +537,15 @@ fun SongActionsBottomSheet(
                                 }
                             }
 
+                            if (onSetAsProfileTrack != null && com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                                PopupMenuRow(
+                                    Icons.Outlined.PersonPin,
+                                    com.lormusic.app.model.betaText("Добавить в профиль", "Add to profile", "Додати в профіль", "Zum Profil hinzufügen", "Dodaj do profilu")
+                                ) {
+                                    onSetAsProfileTrack()
+                                    onDismiss()
+                                }
+                            }
                             if (onOpenTagEditor != null) {
                                 PopupMenuRow(Icons.Outlined.Edit, strings.editTagsAndCover) {
                                     onDismiss()

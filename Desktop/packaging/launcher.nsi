@@ -6,10 +6,10 @@ RequestExecutionLevel user
 SilentInstall silent
 AutoCloseWindow true
 !include "FileFunc.nsh"
-VIProductVersion "1.9.3.0"
+VIProductVersion "1.10.0.0"
 VIAddVersionKey "ProductName" "LorMusic"
 VIAddVersionKey "FileDescription" "LorMusic Player"
-VIAddVersionKey "FileVersion" "1.9.3"
+VIAddVersionKey "FileVersion" "1.10.0"
 VIAddVersionKey "LegalCopyright" "LorMusic contributors"
 Section
  ${GetParameters} $0

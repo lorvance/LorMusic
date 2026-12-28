@@ -141,6 +141,82 @@ fun BackupDialogs(onExport: () -> String, onImport: (String) -> Boolean, onDismi
                             contentColor = MaterialTheme.colorScheme.onSurface
                         )
                     ) { Text(strings.betaText("restoreText")) }
+                    if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        )
+                        val cloudSavedMsg = com.lormusic.app.model.betaText(
+                            "Настройки сохранены в облако LorMusic",
+                            "Settings saved to LorMusic Cloud",
+                            "Налаштування збережено в хмару LorMusic",
+                            "Einstellungen in der LorMusic-Cloud gespeichert",
+                            "Ustawienia zapisane w chmurze LorMusic"
+                        )
+                        val cloudSaveErrMsg = com.lormusic.app.model.betaText(
+                            "Не удалось сохранить в облако",
+                            "Failed to save to cloud",
+                            "Не вдалося зберегти в хмару",
+                            "Speichern in der Cloud fehlgeschlagen",
+                            "Nie udało się zapisać w chmurze"
+                        )
+                        val cloudRestoredMsg = com.lormusic.app.model.betaText(
+                            "Настройки восстановлены из облака",
+                            "Settings restored from cloud",
+                            "Налаштування відновлено з хмари",
+                            "Einstellungen aus der Cloud wiederhergestellt",
+                            "Ustawienia przywrócone z chmury"
+                        )
+                        val cloudNotFoundMsg = com.lormusic.app.model.betaText(
+                            "Резервная копия в облаке не найдена",
+                            "Cloud backup not found",
+                            "Резервну копію в хмарі не знайдено",
+                            "Cloud-Backup nicht gefunden",
+                            "Nie znaleziono kopii zapasowej w chmurze"
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    val ok = com.lormusic.app.data.LorCloudSync.pushSettingsBackup(context)
+                                    message = if (ok) cloudSavedMsg else cloudSaveErrMsg
+                                    busy = false
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(23.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        ) {
+                            Icon(Icons.Filled.CloudUpload, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(com.lormusic.app.model.betaText("Сохранить в облако", "Save to Cloud", "Зберегти в хмару", "In Cloud speichern", "Zapisz w chmurze"))
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    val ok = com.lormusic.app.data.LorCloudSync.pullSettingsBackup(context)
+                                    message = if (ok) cloudRestoredMsg else cloudNotFoundMsg
+                                    busy = false
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(23.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        ) {
+                            Icon(Icons.Filled.CloudDownload, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(com.lormusic.app.model.betaText("Восстановить из облака", "Restore from Cloud", "Відновити з хмари", "Aus Cloud wiederherstellen", "Przywróć z chmury"))
+                        }
+                    }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 message?.let { Text(it) }

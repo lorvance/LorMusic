@@ -40,6 +40,7 @@ import com.lormusic.app.LorraineLimitsSnapshot
 import com.lormusic.app.LorraineStore
 import com.lormusic.app.model.AppLanguage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Dynamic dual-arc limits icon:
@@ -814,6 +815,98 @@ fun LorraineSettingsContent(appLanguage: AppLanguage) {
             gradientStart = Color(0xFF9D4EDD),
             gradientEnd = Color(0xFFE0AAFF)
         )
+
+        // Limit resets card
+        run {
+            val resetScope = rememberCoroutineScope()
+            var resettingLimit by remember { mutableStateOf(false) }
+            val availableResets = com.lormusic.app.data.LorAccountManager.currentUser?.limitResets ?: 0
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = colors.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = when (lang) {
+                                "ru" -> "Сбросы лимитов: $availableResets"
+                                "kk" -> "Лимитті қалпына келтірулер: $availableResets"
+                                "uk" -> "Скидання лімітів: $availableResets"
+                                "de" -> "Limit-Resets: $availableResets"
+                                "pl" -> "Resety limitów: $availableResets"
+                                else -> "Limit resets: $availableResets"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = when (lang) {
+                                "ru" -> "Мгновенно восстанавливает 3-часовой и 5-дневный лимит"
+                                "kk" -> "3 сағаттық және 5 күндік лимитті бірден қалпына келтіреді"
+                                "uk" -> "Миттєво відновлює 3-годинний та 5-денний ліміт"
+                                "de" -> "Setzt das 3-Stunden- und 5-Tage-Limit sofort zurück"
+                                "pl" -> "Natychmiast odnawia limit 3-godzinny i 5-dniowy"
+                                else -> "Instantly restores both 3-hour and 5-day limits"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        enabled = !resettingLimit && availableResets > 0 && com.lormusic.app.data.LorAccountManager.isLoggedIn,
+                        shape = RoundedCornerShape(14.dp),
+                        onClick = {
+                            resettingLimit = true
+                            resetScope.launch {
+                                com.lormusic.app.data.LorAccountManager.useLorraineLimitReset(context)
+                                    .onSuccess {
+                                        nowMs = System.currentTimeMillis()
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            when (lang) {
+                                                "ru" -> "Лимиты Lorraine сброшены!"
+                                                "uk" -> "Ліміти Lorraine скинуто!"
+                                                "de" -> "Lorraine-Limits zurückgesetzt!"
+                                                "pl" -> "Limity Lorraine zresetowane!"
+                                                else -> "Lorraine limits reset!"
+                                            },
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    .onFailure { err ->
+                                        android.widget.Toast.makeText(context, err.message ?: "Error", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                resettingLimit = false
+                            }
+                        }
+                    ) {
+                        if (resettingLimit) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        } else {
+                            Text(
+                                text = when (lang) {
+                                    "ru" -> "Сбросить лимит"
+                                    "kk" -> "Лимитті сбростау"
+                                    "uk" -> "Скинути ліміт"
+                                    "de" -> "Limit zurücksetzen"
+                                    "pl" -> "Resetuj limit"
+                                    else -> "Reset limit"
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         // 2. Web Search toggle
         Surface(

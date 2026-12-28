@@ -72,7 +72,14 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustNothing"
-            android:theme="@style/Theme.LorMusic" />
+            android:theme="@style/Theme.LorMusic">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lormusic" android:host="auth" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".CrashActivity"
@@ -214,6 +221,10 @@
 
         <service
             android:name=".data.UpdateCheckJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name=".data.NewsCheckJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

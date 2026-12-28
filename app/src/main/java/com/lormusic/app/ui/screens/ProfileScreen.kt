@@ -162,6 +162,11 @@ internal fun ProfileScreen(
     onUnlockBetaTesterJokes: (String) -> Boolean = { false },
     onToggleBetaTesterJokes: (Boolean) -> Unit = {},
     onOpenUpdaterPreview: () -> Unit = {},
+    onReplayOnboarding: () -> Unit = {},
+    onOpenAccountAuth: () -> Unit = {},
+    onOpenProfileEditor: () -> Unit = {},
+    onOpenDevices: () -> Unit = {},
+    onSyncLibraryNow: () -> Unit = {},
     betaHideDividers: Boolean = false,
     useAlbumArtGradient: Boolean = true,
     useMyWaveCoverGradient: Boolean = false,
@@ -218,8 +223,8 @@ internal fun ProfileScreen(
     var logoTaps by remember { mutableIntStateOf(0) }
     var developerMenu by remember { mutableStateOf(false) }
     var penguin by remember { mutableStateOf(false) }
-    if (developerMenu) AlertDialog(onDismissRequest = { developerMenu = false }, title = { Text("Меню разработчика") }, text = { Text("LorMusic " + com.lormusic.app.BuildConfig.VERSION_NAME) }, confirmButton = { TextButton(onClick = { developerMenu = false; penguin = true; awards.award(37) }) { Text("🐧") } }, dismissButton = { TextButton(onClick = { developerMenu = false }) { Text("Закрыть") } })
-    if (penguin) AlertDialog(onDismissRequest = { penguin = false }, title = { Text("Сочный пингвин 🐧") }, confirmButton = { TextButton(onClick = { penguin = false }) { Text("Закрыть") } })
+    if (developerMenu) AlertDialog(onDismissRequest = { developerMenu = false }, title = { Text("Меню разработчика") }, text = { Text("LorMusic " + com.lormusic.app.BuildConfig.VERSION_NAME) }, confirmButton = { TextButton(onClick = { developerMenu = false; penguin = true; awards.award(37) }) { Text("🐧") } }, dismissButton = { TextButton(onClick = { developerMenu = false }) { Text(com.lormusic.app.model.betaText("Закрыть", "Close", "Закрити", "Schließen", "Zamknij")) } })
+    if (penguin) AlertDialog(onDismissRequest = { penguin = false }, title = { Text("Сочный пингвин 🐧") }, confirmButton = { TextButton(onClick = { penguin = false }) { Text(com.lormusic.app.model.betaText("Закрыть", "Close", "Закрити", "Schließen", "Zamknij")) } })
     var easterEggStage by remember { mutableIntStateOf(0) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showAccentColorDialog by remember { mutableStateOf(false) }
@@ -1052,9 +1057,14 @@ internal fun ProfileScreen(
                     Spacer(Modifier.height(16.dp))
                     Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surfaceContainerLow){
                         Column {
-                            com.lormusic.app.ui.components.ServiceNavOrderEditor("YouTube Music",ytNavTabOrder,com.lormusic.app.ui.components.DEFAULT_YT_TAB_ORDER,{it.getDisplayName(strings)},{it.filled},onUpdateYtNavTabOrder)
-                            SettingsDivider()
-                            com.lormusic.app.ui.components.ServiceNavOrderEditor("SoundCloud",scNavTabOrder,com.lormusic.app.ui.components.DEFAULT_SC_TAB_ORDER,{it.getDisplayName(strings)},{it.filled},onUpdateScNavTabOrder)
+                            com.lormusic.app.ui.components.ServiceNavOrderEditor(
+                                beta190Text("Библиотека песен LorMusic", "LorMusic Music Library", "Бібліотека пісень LorMusic", "LorMusic-Musikbibliothek", "Biblioteka utworów LorMusic"),
+                                ytNavTabOrder,
+                                com.lormusic.app.ui.components.DEFAULT_YT_TAB_ORDER,
+                                { it.getDisplayName(strings) },
+                                { it.filled },
+                                onUpdateYtNavTabOrder
+                            )
                         }
                     }
                 }
@@ -1144,14 +1154,23 @@ internal fun ProfileScreen(
                                 supportingContent = { Text(beta190Text("Выберите оформление дорожки воспроизведения", "Choose a playback slider style", "Виберіть оформлення доріжки відтворення", "Wähle einen Stil für den Wiedergaberegler", "Wybierz styl suwaka odtwarzania")) },
                                 leadingContent = { Icon(Icons.Filled.Waves, null) }
                             )
-                            val sliderStyles = listOf("Material 3 Expressive",
+                            val sliderStyles = listOf(
+                                "Material 3 Expressive",
                                 beta190Text("Волнистый", "Wavy", "Хвилястий", "Wellig", "Falisty"),
-                                beta190Text("Классический", "Classic", "Класичний", "Klassisch", "Klasyczny"))
-                            val selectedStyle = if (classicSlider) 2 else if (useSquigglySlider) 1 else 0
+                                beta190Text("Классический", "Classic", "Класичний", "Klassisch", "Klasyczny"),
+                                "iOS"
+                            )
+                            val selectedStyle = when {
+                                com.lormusic.app.ui.components.iosSlider -> 3
+                                classicSlider -> 2
+                                useSquigglySlider -> 1
+                                else -> 0
+                            }
                             sliderStyles.forEachIndexed { index, label ->
                                 val styling = MaterialTheme.colorScheme
                                 Surface(
                                     onClick = {
+                                        savePlayerBetaOption(context, "ios_slider", index == 3)
                                         savePlayerBetaOption(context, "classic_slider", index == 2)
                                         onToggleSquigglySlider(index == 1)
                                     },
@@ -1166,15 +1185,46 @@ internal fun ProfileScreen(
                                     Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
                                             Text(label, fontWeight = FontWeight.SemiBold)
-                                            if (index == 0) Slider(.47f, {}, enabled = false)
-                                            else com.lormusic.app.ui.components.SquigglySlider(
-                                                .47f, 0f..1f, index == 1, {}, {}, enabled = false, classic = index == 2
-                                            )
+                                            when (index) {
+                                                0 -> Slider(.47f, {}, enabled = false)
+                                                3 -> com.lormusic.app.ui.components.IosProgressSlider(
+                                                    value = .47f,
+                                                    max = 1f,
+                                                    color = styling.onSurface,
+                                                    onValueChange = {},
+                                                    onValueChangeFinished = {},
+                                                    enabled = false
+                                                )
+                                                else -> com.lormusic.app.ui.components.SquigglySlider(
+                                                    .47f, 0f..1f, index == 1, {}, {}, enabled = false, classic = index == 2
+                                                )
+                                            }
                                         }
                                         RadioButton(selected = index == selectedStyle, onClick = null, modifier = Modifier.padding(start = 12.dp))
                                     }
                                 }
                             }
+                            SettingsDivider()
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                headlineContent = { Text(beta190Text("Стиль кнопок", "Button style", "Стиль кнопок", "Tastenstil", "Styl przycisków")) },
+                                supportingContent = { Text(beta190Text("Выберите оформление кнопок переключения треков", "Choose track switch button style", "Виберіть оформлення кнопок перемикання треків", "Wähle den Stil der Steuertasten", "Wybierz styl przycisków odtwarzania")) },
+                                leadingContent = { Icon(Icons.Filled.SmartDisplay, null) }
+                            )
+                            val useIosBtns = com.lormusic.app.ui.components.PlayerButtonStyleStore.useIosButtons
+                            com.lormusic.app.ui.components.PlayerButtonStylePreviewCard(
+                                label = "iOS",
+                                isIos = true,
+                                selected = useIosBtns,
+                                onClick = { com.lormusic.app.ui.components.PlayerButtonStyleStore.setUseIosButtons(context, true) }
+                            )
+                            com.lormusic.app.ui.components.PlayerButtonStylePreviewCard(
+                                label = "Material You",
+                                isIos = false,
+                                selected = !useIosBtns,
+                                onClick = { com.lormusic.app.ui.components.PlayerButtonStyleStore.setUseIosButtons(context, false) }
+                            )
+                            Spacer(Modifier.height(6.dp))
                             SettingsDivider()
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1305,7 +1355,8 @@ internal fun ProfileScreen(
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                         Column {
-                            if (betaTesterJokesUnlocked) {
+                            val hasBetaAccess = com.lormusic.app.data.LorAccountManager.currentUser?.hasBetaBadge == true
+                            if (hasBetaAccess) {
                                 ListItem(
                                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                                     headlineContent = { Text("приколы для бета тестеров") },
@@ -1348,6 +1399,45 @@ internal fun ProfileScreen(
                                         .onGloballyPositioned { com.lormusic.app.ui.components.SoftwareUpdateOrigin.row = it.boundsInRoot() }
                                         .clickable { onOpenUpdaterPreview() }
                                 )
+                                SettingsDivider()
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                    headlineContent = {
+                                        Text(
+                                            when (appLanguage.contentLanguageCode) {
+                                                "kk" -> "Қарсы алу экранын қайта көру"
+                                                else -> beta190Text(
+                                                    "Экран приветствия",
+                                                    "Replay welcome screen",
+                                                    "Повторний перегляд екрана привітання",
+                                                    "Begrüßungsbildschirm erneut ansehen",
+                                                    "Odtwórz ekran powitalny"
+                                                )
+                                            }
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            when (appLanguage.contentLanguageCode) {
+                                                "kk" -> "Бастапқы баптау экранын қайта ашу"
+                                                else -> beta190Text(
+                                                    "Повторный просмотр экрана приветствия и первоначальной настройки",
+                                                    "Preview the welcome and initial setup flow again",
+                                                    "Повторний перегляд екрана привітання та початкового налаштування",
+                                                    "Begrüßungs- und Einrichtungsbildschirm erneut öffnen",
+                                                    "Ponownie otwórz ekran powitalny i wstępną konfigurację"
+                                                )
+                                            }
+                                        )
+                                    },
+                                    leadingContent = {
+                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                                    },
+                                    trailingContent = {
+                                        Icon(Icons.Filled.ChevronRight, contentDescription = null)
+                                    },
+                                    modifier = Modifier.clickable { onReplayOnboarding() }
+                                )
                             } else {
                                 val accessStrings = if (strings === com.lormusic.app.model.StringsRandom) {
                                     com.lormusic.app.model.StringsRu
@@ -1356,12 +1446,9 @@ internal fun ProfileScreen(
                                 }
                                 ListItem(
                                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                                    headlineContent = { Text(accessStrings.betaText("betaJokesAccess")) },
+                                    headlineContent = { Text(com.lormusic.app.model.betaText("Функции бета-тестеров", "Beta tester features", "Функції бета-тестерів", "Beta-Tester-Funktionen", "Funkcje beta-testerów")) },
+                                    supportingContent = { Text(com.lormusic.app.model.betaText("Доступно с бейджами Автор, Соавтор или Бета-тестер", "Available with Author, Co-author or Beta Tester badges", "Доступно з бейджами Автор, Співавтор або Бета-тестер", "Verfügbar mit Autor-, Co-Autor- oder Beta-Tester-Abzeichen", "Dostępne z odznakami Autor, Współautor lub Beta-tester")) },
                                     leadingContent = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                                    trailingContent = {
-                                        Switch(checked = false, onCheckedChange = { showBetaTesterPassword = true })
-                                    },
-                                    modifier = Modifier.clickable { showBetaTesterPassword = true },
                                 )
                             }
                             SettingsDivider()
@@ -1500,6 +1587,39 @@ internal fun ProfileScreen(
                                         )
                                     }
                                 )
+                                SettingsDivider()
+                                var newsNotifyEnabled by remember { mutableStateOf(com.lormusic.app.data.NewsUpdateNotifier.isEnabled(context)) }
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    headlineContent = {
+                                        Text(beta190Text(
+                                            "Уведомления о новостях",
+                                            "News notifications",
+                                            "Сповіщення про новини",
+                                            "Benachrichtigungen über Neuigkeiten",
+                                            "Powiadomienia o aktualnościach"
+                                        ))
+                                    },
+                                    supportingContent = {
+                                        Text(beta190Text(
+                                            "Присылать уведомление при выходе новой публикации",
+                                            "Notify when a new news post is published",
+                                            "Надсилати сповіщення при виході нової публікації",
+                                            "Bei neuen Beiträgen benachrichtigen",
+                                            "Powiadamiaj o nowych wpisach"
+                                        ))
+                                    },
+                                    leadingContent = { Icon(Icons.Filled.Newspaper, contentDescription = null, tint = tint) },
+                                    trailingContent = {
+                                        Switch(
+                                            checked = newsNotifyEnabled,
+                                            onCheckedChange = {
+                                                newsNotifyEnabled = it
+                                                com.lormusic.app.data.NewsUpdateNotifier.setEnabled(context, it)
+                                            }
+                                        )
+                                    }
+                                )
                             }
                         }
                         Surface(modifier = cardChrome(), shape = systemShape, color = if (glassCards || enableBlur && !pureMaterialYou) Color.Transparent else card) {
@@ -1522,6 +1642,267 @@ internal fun ProfileScreen(
                 @Composable
                 fun SettingsCategories() {
                             Column {
+                                if (!onboardingMode) {
+                                    val accountUser = com.lormusic.app.data.LorAccountManager.currentUser
+                                    val isSignedIn = com.lormusic.app.data.LorAccountManager.isLoggedIn
+                                    Surface(
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 14.dp)
+                                    ) {
+                                        Column {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        if (isSignedIn) onOpenProfileEditor() else onOpenAccountAuth()
+                                                    }
+                                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                            ) {
+                                                if (isSignedIn && accountUser != null) {
+                                                    com.lormusic.app.ui.screens.LorUserAvatar(
+                                                        user = accountUser,
+                                                        size = 48.dp
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            com.lormusic.app.ui.components.ColoredNicknameText(
+                                                                name = accountUser.displayName,
+                                                                colorStart = accountUser.nickColorStart,
+                                                                colorEnd = accountUser.nickColorEnd,
+                                                                style = MaterialTheme.typography.titleMedium,
+                                                                fontWeight = FontWeight.SemiBold
+                                                            )
+                                                            com.lormusic.app.ui.components.LorUserBadgesRow(
+                                                                badges = accountUser.badges,
+                                                                compact = true,
+                                                                centered = false
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = if (accountUser.username.isNotBlank()) "@${accountUser.username}" else accountUser.email,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.Filled.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Person,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                        )
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = com.lormusic.app.model.betaText("Аккаунт LorMusic", "LorMusic Account", "Акаунт LorMusic", "LorMusic-Konto", "Konto LorMusic"),
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                        Text(
+                                                            text = com.lormusic.app.model.betaText(
+                                                                "Войдите для синхронизации и Lorraine AI",
+                                                                "Sign in for cloud sync and Lorraine AI",
+                                                                "Увійдіть для синхронізації та Lorraine AI",
+                                                                "Anmelden für Cloud-Sync und Lorraine AI",
+                                                                "Zaloguj się dla synchronizacji i Lorraine AI"
+                                                            ),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    FilledTonalButton(
+                                                        onClick = onOpenAccountAuth,
+                                                        shape = RoundedCornerShape(20.dp),
+                                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                                    ) {
+                                                        Text(com.lormusic.app.model.betaText("Войти", "Sign in", "Увійти", "Anmelden", "Zaloguj się"))
+                                                    }
+                                                }
+                                            }
+                                            if (isSignedIn) {
+                                                val savedAccounts = com.lormusic.app.data.LorAccountManager.savedAccounts
+                                                val otherAccounts = savedAccounts.filter { it.user.id != accountUser?.id }
+                                                val switchScope = rememberCoroutineScope()
+                                                otherAccounts.forEach { acc ->
+                                                    HorizontalDivider(
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable {
+                                                                if (com.lormusic.app.data.LorAccountManager.switchAccount(context, acc.user.id)) {
+                                                                    switchScope.launch {
+                                                                        com.lormusic.app.data.LorAccountManager.refreshMe(context)
+                                                                        com.lormusic.app.data.LorCloudSync.pullAchievements(context)
+                                                                        onSyncLibraryNow()
+                                                                    }
+                                                                }
+                                                            }
+                                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                    ) {
+                                                        com.lormusic.app.ui.screens.LorUserAvatar(user = acc.user, size = 34.dp)
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            com.lormusic.app.ui.components.ColoredNicknameText(
+                                                                name = acc.user.displayName,
+                                                                colorStart = acc.user.nickColorStart,
+                                                                colorEnd = acc.user.nickColorEnd,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                fontWeight = FontWeight.Medium
+                                                            )
+                                                            if (acc.user.username.isNotBlank()) {
+                                                                Text("@${acc.user.username}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                            }
+                                                        }
+                                                        Text(com.lormusic.app.model.betaText("Переключить", "Switch", "Перемкнути", "Wechseln", "Przełącz"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                                    }
+                                                }
+                                                if (savedAccounts.size < 3) {
+                                                    HorizontalDivider(
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                                    )
+                                                    val badgeOnlyMsg = com.lormusic.app.model.betaText(
+                                                        "Доступно только владельцам любого бейджа",
+                                                        "Available only to users with any badge",
+                                                        "Доступно лише власникам будь-якого бейджа",
+                                                        "Nur für Nutzer mit einem Abzeichen verfügbar",
+                                                        "Dostępne tylko dla posiadaczy dowolnej odznaki"
+                                                    )
+                                                    val canAddAccount = com.lormusic.app.data.LorAccountManager.currentUser?.hasAnyBadge == true
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable {
+                                                                if (canAddAccount) {
+                                                                    onOpenAccountAuth()
+                                                                } else {
+                                                                    android.widget.Toast.makeText(
+                                                                        context,
+                                                                        badgeOnlyMsg,
+                                                                        android.widget.Toast.LENGTH_SHORT
+                                                                    ).show()
+                                                                }
+                                                            }
+                                                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(34.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (canAddAccount) Icons.Filled.PersonAdd else Icons.Filled.Lock,
+                                                                contentDescription = null,
+                                                                tint = if (canAddAccount) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = "${beta190Text("Добавить аккаунт", "Add account", "Додати акаунт", "Konto hinzufügen", "Dodaj konto")} (${savedAccounts.size}/3)",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = if (canAddAccount) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (!canAddAccount) {
+                                                            Icon(
+                                                                imageVector = Icons.Filled.Lock,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                HorizontalDivider(
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
+                                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { onOpenDevices() }
+                                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Devices,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier.size(19.dp)
+                                                        )
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = com.lormusic.app.model.betaText("Устройства", "Devices", "Пристрої", "Geräte", "Urządzenia"),
+                                                            style = MaterialTheme.typography.bodyLarge,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                        Text(
+                                                            text = com.lormusic.app.model.betaText(
+                                                                "Активные сеансы аккаунта",
+                                                                "Active account sessions",
+                                                                "Активні сеанси акаунта",
+                                                                "Aktive Kontositzungen",
+                                                                "Aktywne sesje konta"
+                                                            ),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.Filled.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                run {
+                                    var playingCheckers by remember { mutableStateOf(false) }
+                                    com.lormusic.app.checkers.CheckersCard { playingCheckers = true }
+                                    if (playingCheckers) {
+                                        com.lormusic.app.checkers.CheckersDialog { playingCheckers = false }
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(24.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,

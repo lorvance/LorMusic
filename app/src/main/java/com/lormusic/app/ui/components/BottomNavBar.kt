@@ -1,5 +1,7 @@
 package com.lormusic.app.ui.components
 
+import com.lormusic.app.model.localizedChoice
+
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -116,6 +118,7 @@ enum class YtMusicTab(val label: String, val filled: ImageVector, val outline: I
     HOME("Home", Icons.Filled.Home, Icons.Outlined.Home),
     LIBRARIES("Libraries", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
     MY_WAVE("Flow", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
+    PUBLIC_PLAYLISTS("Public", Icons.Filled.Public, Icons.Outlined.Public),
     SEARCH("", Icons.Filled.Search, Icons.Outlined.Search);
 
     fun getDisplayName(strings: com.lormusic.app.model.AppStrings): String {
@@ -123,6 +126,13 @@ enum class YtMusicTab(val label: String, val filled: ImageVector, val outline: I
             HOME -> strings.ytHome
             LIBRARIES -> strings.ytLibraries
             MY_WAVE -> strings.ytMyWave
+            PUBLIC_PLAYLISTS -> strings.localizedChoice(
+                ru = "Публичные",
+                en = "Public",
+                uk = "Публічні",
+                de = "Öffentlich",
+                pl = "Publiczne"
+            )
             SEARCH -> strings.searchTitle
         }
     }
@@ -144,9 +154,9 @@ enum class ScTab(val label: String, val filled: ImageVector, val outline: ImageV
     }
 }
 
-val DEFAULT_YT_TAB_ORDER = listOf(YtMusicTab.LIBRARIES, YtMusicTab.HOME, YtMusicTab.MY_WAVE)
+val DEFAULT_YT_TAB_ORDER = listOf(YtMusicTab.LIBRARIES, YtMusicTab.HOME, YtMusicTab.MY_WAVE, YtMusicTab.PUBLIC_PLAYLISTS)
 val DEFAULT_SC_TAB_ORDER = listOf(ScTab.CHARTS, ScTab.HOME, ScTab.LIBRARIES)
-fun normalizeYtTabOrder(order: List<YtMusicTab>) = (order.filter { it != YtMusicTab.SEARCH }.distinct() + DEFAULT_YT_TAB_ORDER).distinct().take(3)
+fun normalizeYtTabOrder(order: List<YtMusicTab>) = (order.filter { it != YtMusicTab.SEARCH }.distinct() + DEFAULT_YT_TAB_ORDER).distinct().take(4)
 fun normalizeScTabOrder(order: List<ScTab>) = (order.filter { it != ScTab.SEARCH }.distinct() + DEFAULT_SC_TAB_ORDER).distinct().take(3)
 fun parseYtTabOrder(raw: String?) = if(raw.isNullOrBlank()) DEFAULT_YT_TAB_ORDER else normalizeYtTabOrder(raw.split(",").mapNotNull { token -> YtMusicTab.entries.find { it.name == token } })
 fun parseScTabOrder(raw: String?) = if(raw.isNullOrBlank()) DEFAULT_SC_TAB_ORDER else normalizeScTabOrder(raw.split(",").mapNotNull { token -> ScTab.entries.find { it.name == token } })

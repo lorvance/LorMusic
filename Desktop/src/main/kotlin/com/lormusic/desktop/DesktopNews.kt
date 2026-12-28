@@ -508,7 +508,110 @@ private fun DesktopNewsCard(
                         }
                     }
                 }
+                var showComments by remember(entry.id) { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { showComments = true }) {
+                        Icon(Icons.Rounded.ChatBubbleOutline, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Комментарии")
+                    }
+                }
+                if (showComments) {
+                    DesktopNewsCommentsDialog(postId = entry.id, postTitle = entry.title, onDismiss = { showComments = false })
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun DesktopNewsCommentsDialog(postId: String, postTitle: String, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var comments by remember(postId) { mutableStateOf<List<DesktopNewsComment>>(emptyList()) }
+    var loading by remember(postId) { mutableStateOf(true) }
+    var input by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<DesktopNewsComment?>(null) }
+
+    LaunchedEffect(postId) {
+        loading = true
+        comments = DesktopLorAccount.fetchNewsComments(postId)
+        loading = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Комментарии (${comments.size})", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.widthIn(min = 400.dp, max = 500.dp).heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(postTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                HorizontalDivider()
+                if (loading) {
+                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else if (comments.isEmpty()) {
+                    Text("Пока нет комментариев. Будьте первым!", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(comments, key = { it.id }) { c ->
+                            val isMine = DesktopLorAccount.currentUser?.id == c.userId
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(c.nickname.ifBlank { c.username.ifBlank { "LorMusic" } }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                        DesktopBadgesRow(c.badges)
+                                        Spacer(Modifier.weight(1f))
+                                        if (isMine) {
+                                            IconButton(onClick = { pendingDelete = c }, modifier = Modifier.size(24.dp)) {
+                                                Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                    Text(c.text, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (DesktopLorAccount.isLoggedIn) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(input, { input = it.take(500) }, placeholder = { Text("Написать комментарий...") }, singleLine = true, modifier = Modifier.weight(1f))
+                        FilledIconButton(
+                            enabled = input.trim().isNotEmpty(),
+                            onClick = {
+                                val txt = input.trim()
+                                scope.launch {
+                                    DesktopLorAccount.postNewsComment(postId, txt).onSuccess { created ->
+                                        comments = comments + created
+                                        input = ""
+                                    }
+                                }
+                            }
+                        ) { Icon(Icons.Rounded.Send, null) }
+                    }
+                } else {
+                    Text("Войдите в аккаунт LorMusic, чтобы оставлять комментарии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Закрыть") } }
+    )
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Удалить комментарий?") },
+            text = { Text("Это действие нельзя отменить.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = target.id
+                    pendingDelete = null
+                    scope.launch {
+                        if (DesktopLorAccount.deleteNewsComment(id)) {
+                            comments = comments.filterNot { it.id == id }
+                        }
+                    }
+                }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ pendingDelete = null }) { Text("Отмена") } }
+        )
     }
 }
