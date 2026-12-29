@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lormusic.app.data.AppUpdateInfo
@@ -507,13 +508,25 @@ fun UpdateDialog(
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun SleepTimerAutoUpdaterDialog(
     currentRemainingSec: Int? = null,
     enableBlur: Boolean = true,
     onSelectMinutes: (Int?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val strings = LocalStrings.current
+    val initTotalMins = ((currentRemainingSec ?: (45 * 60)) + 59) / 60
+    val initHours = (initTotalMins / 60).coerceIn(0, 12)
+    val initMins = (initTotalMins % 60).coerceIn(0, 59)
+
+    val hoursState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = initHours)
+    val minsState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = initMins)
+    val hoursSnap = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(lazyListState = hoursState)
+    val minsSnap = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(lazyListState = minsState)
+
+    val selectedHour by remember { derivedStateOf { hoursState.firstVisibleItemIndex.coerceIn(0, 12) } }
+    val selectedMinute by remember { derivedStateOf { minsState.firstVisibleItemIndex.coerceIn(0, 59) } }
+
     FullWindowDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -523,8 +536,7 @@ fun SleepTimerAutoUpdaterDialog(
             dismissOnClickOutside = true
         )
     ) {
-        val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-        val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+        val cardBg = Color(0xFF1F1F22)
         val backdropColor = if (enableBlur) Color.Black.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.75f)
 
         Box(
@@ -540,21 +552,11 @@ fun SleepTimerAutoUpdaterDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
                     .padding(bottom = LocalDialogBottomInset.current)
-                    .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 64.dp)
-                    .height(420.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(
-                        if (enableBlur) surfaceContainerHigh.copy(alpha = 0.96f)
-                        else surfaceContainerHigh
-                    )
-                    .border(
-                        1.dp,
-                        if (enableBlur) Color.White.copy(alpha = 0.18f)
-                        else outlineVariant.copy(alpha = 0.35f),
-                        RoundedCornerShape(28.dp)
-                    )
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(cardBg.copy(alpha = if (enableBlur) 0.96f else 1f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(30.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -562,105 +564,156 @@ fun SleepTimerAutoUpdaterDialog(
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Bedtime,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.sleepTimerTitle,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (currentRemainingSec != null && currentRemainingSec > 0) {
-                                val mins = currentRemainingSec / 60
-                                val secs = currentRemainingSec % 60
-                                Text(
-                                    text = "%02d:%02d".format(mins, secs),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            null to strings.sleepTimerOff,
-                            5 to strings.minutesFormat.format(5),
-                            15 to strings.minutesFormat.format(15),
-                            30 to strings.minutesFormat.format(30),
-                            60 to strings.minutesFormat.format(60)
-                        ).forEach { (mins, label) ->
-                            val isOff = mins == null
-                            Button(
-                                onClick = {
-                                    onSelectMinutes(mins)
-                                    onDismiss()
-                                },
-                                shape = RoundedCornerShape(18.dp),
-                                colors = if (isOff) {
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    )
-                                } else {
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(20.dp),
+                    val itemH = 40.dp
+                    val visibleRows = 5
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(itemH * visibleRows),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(strings.close, style = MaterialTheme.typography.titleSmall)
+                        // Center translucent highlight capsule (Photo 3 right)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(itemH)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.11f))
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Hours wheel (0..12)
+                            androidx.compose.foundation.lazy.LazyColumn(
+                                state = hoursState,
+                                flingBehavior = hoursSnap,
+                                contentPadding = PaddingValues(vertical = itemH * 2),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(86.dp)
+                                    .fillMaxHeight()
+                            ) {
+                                items(13) { h ->
+                                    val dist = kotlin.math.abs(h - selectedHour)
+                                    val alpha = when (dist) {
+                                        0 -> 1f
+                                        1 -> 0.52f
+                                        else -> 0.24f
+                                    }
+                                    val spSize = when (dist) {
+                                        0 -> 24.sp
+                                        1 -> 18.sp
+                                        else -> 14.sp
+                                    }
+                                    Box(
+                                        modifier = Modifier.height(itemH).fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$h",
+                                            color = Color.White.copy(alpha = alpha),
+                                            fontSize = spSize,
+                                            fontWeight = if (dist == 0) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.width(10.dp))
+
+                            // Minutes wheel (0..59)
+                            androidx.compose.foundation.lazy.LazyColumn(
+                                state = minsState,
+                                flingBehavior = minsSnap,
+                                contentPadding = PaddingValues(vertical = itemH * 2),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(86.dp)
+                                    .fillMaxHeight()
+                            ) {
+                                items(60) { m ->
+                                    val dist = kotlin.math.abs(m - selectedMinute)
+                                    val alpha = when (dist) {
+                                        0 -> 1f
+                                        1 -> 0.52f
+                                        else -> 0.24f
+                                    }
+                                    val spSize = when (dist) {
+                                        0 -> 24.sp
+                                        1 -> 18.sp
+                                        else -> 14.sp
+                                    }
+                                    Box(
+                                        modifier = Modifier.height(itemH).fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "%02d".format(m),
+                                            color = Color.White.copy(alpha = alpha),
+                                            fontSize = spSize,
+                                            fontWeight = if (dist == 0) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = {
+                                onSelectMinutes(null)
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = com.lormusic.app.model.betaText("Сбросить", "Reset", "Скинути", "Zurücksetzen", "Resetuj"),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                val totalMins = selectedHour * 60 + selectedMinute
+                                onSelectMinutes(if (totalMins > 0) totalMins else null)
+                                onDismiss()
+                            },
+                            shape = CircleShape,
+                            color = Color(0xFF1A8CFF),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

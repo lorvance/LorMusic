@@ -21,19 +21,87 @@ internal class Board(val squares: ByteArray = start()) {
 
     fun moves(player: Int): List<Move> {
         val chains = ArrayList<Move>()
-        for (i in 0 until 64) if (squares[i] * player > 0) { val here = this[i]; squares[i] = 0; chain(i, here, intArrayOf(i), IntArray(0), chains); squares[i] = here.toByte() }
-        if (chains.isNotEmpty()) { val most = chains.maxOf { it.taken.size }; return chains.filter { it.taken.size == most } }
-        return buildList { for (i in 0 until 64) if (squares[i] * player > 0) for (d in ways(this@Board[i])) { val to = step(i, d); if (to >= 0 && squares[to].toInt() == 0) add(Move(intArrayOf(i, to), IntArray(0))) } }
+        for (i in 0 until 64) if (squares[i] * player > 0) {
+            val here = this[i]
+            squares[i] = 0
+            chain(i, here, intArrayOf(i), IntArray(0), chains)
+            squares[i] = here.toByte()
+        }
+        // Russian checkers: taking is mandatory, no majority rule — any valid capture chain is allowed.
+        if (chains.isNotEmpty()) return chains
+        return buildList {
+            for (i in 0 until 64) if (squares[i] * player > 0) {
+                val piece = this@Board[i]
+                if (abs(piece) == 2) {
+                    // Flying king moves any number of empty squares diagonally forward or backward.
+                    for (d in ALL) {
+                        var cur = step(i, d)
+                        while (cur >= 0 && squares[cur].toInt() == 0) {
+                            add(Move(intArrayOf(i, cur), IntArray(0)))
+                            cur = step(cur, d)
+                        }
+                    }
+                } else {
+                    for (d in ways(piece)) {
+                        val to = step(i, d)
+                        if (to >= 0 && squares[to].toInt() == 0) add(Move(intArrayOf(i, to), IntArray(0)))
+                    }
+                }
+            }
+        }
     }
 
     private fun chain(at: Int, piece: Int, path: IntArray, taken: IntArray, out: MutableList<Move>) {
         var further = false
-        for (d in ways(piece)) {
-            val over = step(at, d); if (over < 0 || squares[over] * piece.sign >= 0) continue
-            val to = step(over, d); if (to < 0 || squares[to].toInt() != 0) continue
-            val victim = squares[over]; squares[over] = 0; further = true
-            chain(to, piece, path + to, taken + over, out)
-            squares[over] = victim
+        val sign = piece.sign
+        if (abs(piece) == 1) {
+            // Simple man can capture in all 4 diagonal directions (including backward).
+            for (d in ALL) {
+                val over = step(at, d); if (over < 0 || squares[over] * sign >= 0) continue
+                val to = step(over, d); if (to < 0 || squares[to].toInt() != 0) continue
+                val victim = squares[over]; squares[over] = 0; further = true
+                // Promote mid-chain if reaching the crowning line, then continue capturing as a king!
+                val promoted = (sign > 0 && to < 8) || (sign < 0 && to >= 56)
+                val nextPiece = if (promoted) sign * 2 else piece
+                chain(to, nextPiece, path + to, taken + over, out)
+                squares[over] = victim
+            }
+        } else {
+            // Flying king: slide to an enemy piece, jump over it, land on any empty square behind it.
+            for (d in ALL) {
+                var cur = step(at, d)
+                while (cur >= 0 && squares[cur].toInt() == 0) cur = step(cur, d)
+                if (cur < 0 || squares[cur] * sign >= 0) continue
+                val over = cur
+                val victim = squares[over]
+                val landings = ArrayList<Int>()
+                var land = step(over, d)
+                while (land >= 0 && squares[land].toInt() == 0) {
+                    landings += land
+                    land = step(land, d)
+                }
+                if (landings.isEmpty()) continue
+                squares[over] = 0
+                further = true
+                val beforeCount = out.size
+                val continuing = ArrayList<Move>()
+                for (sq in landings) {
+                    val snap = out.size
+                    chain(sq, piece, path + sq, taken + over, out)
+                    if (out.size > snap) {
+                        for (k in snap until out.size) continuing += out[k]
+                    }
+                }
+                // If any landing square allows continuing the capture chain, keep only continuing chains;
+                // otherwise every landing square behind the captured piece is a valid final stop.
+                val hasLonger = continuing.any { it.taken.size > taken.size + 1 }
+                if (hasLonger) {
+                    val kept = continuing.filter { it.taken.size > taken.size + 1 }
+                    while (out.size > beforeCount) out.removeAt(out.lastIndex)
+                    out.addAll(kept)
+                }
+                squares[over] = victim
+            }
         }
         if (!further && taken.isNotEmpty()) out += Move(path, taken)
     }
@@ -41,7 +109,8 @@ internal class Board(val squares: ByteArray = start()) {
     fun after(move: Move): Board {
         val next = squares.copyOf(); var piece = next[move.from].toInt(); next[move.from] = 0
         for (t in move.taken) next[t] = 0
-        if (piece == 1 && move.to < 8) piece = 2 else if (piece == -1 && move.to >= 56) piece = -2
+        if (piece == 1 && move.squares.any { it < 8 }) piece = 2
+        else if (piece == -1 && move.squares.any { it >= 56 }) piece = -2
         next[move.to] = piece.toByte(); return Board(next)
     }
 

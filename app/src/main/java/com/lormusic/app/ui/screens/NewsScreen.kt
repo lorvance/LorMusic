@@ -518,6 +518,7 @@ fun NewsScreen(
         ) {
             NewsCommentsFullScreen(
                 entry = activeEntry,
+                appLanguageCode = lang,
                 enableBlur = enableBlur,
                 useLiquidGlass = useLiquidGlass,
                 onOpenUserProfile = { uid ->

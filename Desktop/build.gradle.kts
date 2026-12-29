@@ -15,6 +15,7 @@ dependencies {
  implementation("com.google.code.gson:gson:2.11.0")
  implementation("uk.co.caprica:vlcj:4.8.3")
  implementation("net.jthink:jaudiotagger:3.0.1")
+ implementation("com.google.zxing:core:3.5.3")
 }
 val lorraineEndpoint = providers.gradleProperty("lorraineEndpoint").orNull.orEmpty()
 val generatedResourcesDir = layout.buildDirectory.dir("generated/lormusic")
@@ -42,7 +43,7 @@ compose.desktop {
   nativeDistributions {
    targetFormats(TargetFormat.Deb)
    packageName = "lormusic"
-   packageVersion = "1.10.0"
+   packageVersion = "1.10.1"
    description = "LorMusic — Material 3 Expressive music player"
    vendor = "LorMusic"
    modules("java.sql", "java.net.http", "jdk.unsupported", "java.naming", "java.management", "jdk.charsets", "jdk.zipfs", "java.prefs", "java.security.jgss", "java.rmi")

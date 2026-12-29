@@ -219,13 +219,37 @@ object DesktopLorAccount {
     }
 
     suspend fun loginEmail(email: String, password: String): Result<DesktopLorUser> = withContext(Dispatchers.IO) {
-        requestJson("POST", "/auth/login", JSONObject().put("email", email.trim()).put("password", password)).map { res ->
+        requestJson("POST", "/auth/login", JSONObject().put("login", email.trim()).put("password", password)).map { res ->
             token = res.getString("token")
             val u = parseUser(res.getJSONObject("user"))
             currentUser = u
             saveSession()
             u
         }
+    }
+
+    suspend fun createQrLogin(): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        requestJson("POST", "/auth/qr/create", JSONObject(), auth = false).map { res ->
+            res.getString("code") to res.getString("qr_payload")
+        }
+    }
+
+    suspend fun pollQrLogin(code: String): String = withContext(Dispatchers.IO) {
+        if (code.isBlank()) return@withContext "expired"
+        val res = requestJson("GET", "/auth/qr/poll?code=${URLEncoder.encode(code, "UTF-8")}", auth = false).getOrNull()
+            ?: return@withContext "pending"
+        val st = res.optString("status", "pending")
+        if (st == "approved") {
+            val tok = res.optString("token", "")
+            val uObj = res.optJSONObject("user")
+            if (tok.isNotBlank() && uObj != null) {
+                token = tok
+                currentUser = parseUser(uObj)
+                saveSession()
+                return@withContext "approved"
+            }
+        }
+        st
     }
 
     suspend fun refreshMe(): DesktopLorUser? = withContext(Dispatchers.IO) {
@@ -496,6 +520,41 @@ internal fun DesktopLorAccountDialog(onDismiss: () -> Unit, onPlaySong: (Song) -
     var editBio by remember(user?.id) { mutableStateOf(user?.bio.orEmpty()) }
     var devices by remember { mutableStateOf<List<DesktopDeviceSession>>(emptyList()) }
     var showDevices by remember { mutableStateOf(false) }
+    var qrMode by remember { mutableStateOf(false) }
+    var qrCode by remember { mutableStateOf("") }
+    var qrPayload by remember { mutableStateOf("") }
+    var qrLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(qrMode, qrCode) {
+        if (!qrMode) return@LaunchedEffect
+        if (qrCode.isBlank()) {
+            qrLoading = true
+            status = ""
+            DesktopLorAccount.createQrLogin()
+                .onSuccess { (c, p) -> qrCode = c; qrPayload = p }
+                .onFailure { status = it.message ?: "Не удалось создать QR-код" }
+            qrLoading = false
+            return@LaunchedEffect
+        }
+        while (qrMode && !DesktopLorAccount.isLoggedIn && qrCode.isNotBlank()) {
+            kotlinx.coroutines.delay(2000L)
+            when (DesktopLorAccount.pollQrLogin(qrCode)) {
+                "approved" -> {
+                    qrMode = false
+                    qrCode = ""
+                    qrPayload = ""
+                    status = "Вход по QR-коду выполнен!"
+                    break
+                }
+                "expired" -> {
+                    qrCode = ""
+                    qrPayload = ""
+                    status = "QR-код истёк, нажмите «Обновить»"
+                    break
+                }
+            }
+        }
+    }
 
     LaunchedEffect(DesktopLorAccount.isLoggedIn) {
         if (DesktopLorAccount.isLoggedIn) {
@@ -517,48 +576,124 @@ internal fun DesktopLorAccountDialog(onDismiss: () -> Unit, onPlaySong: (Song) -
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (user == null) {
-                    Text(
-                        "Войдите в аккаунт LorMusic для синхронизации, публичных плейлистов, комментариев и Lorraine AI.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        label = { Text("Email") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Пароль") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        enabled = !busy && email.isNotBlank() && password.isNotBlank(),
-                        onClick = {
-                            busy = true; status = ""
-                            scope.launch {
-                                DesktopLorAccount.loginEmail(email, password)
-                                    .onSuccess { status = "Вход выполнен!" }
-                                    .onFailure { status = it.message ?: "Ошибка входа" }
-                                busy = false
+                    if (qrMode) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Откройте LorMusic на телефоне → Настройки → Устройства → QR → Сканировать",
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = Color.White,
+                                modifier = Modifier.size(220.dp)
+                            ) {
+                                Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
+                                    if (qrLoading) {
+                                        CircularProgressIndicator()
+                                    } else if (qrPayload.isNotBlank()) {
+                                        val matrix = remember(qrPayload) {
+                                            runCatching {
+                                                com.google.zxing.qrcode.QRCodeWriter().encode(
+                                                    qrPayload,
+                                                    com.google.zxing.BarcodeFormat.QR_CODE,
+                                                    1,
+                                                    1
+                                                )
+                                            }.getOrNull()
+                                        }
+                                        if (matrix != null) {
+                                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                                                val cols = matrix.width
+                                                val rows = matrix.height
+                                                val cellW = size.width / cols
+                                                val cellH = size.height / rows
+                                                for (y in 0 until rows) {
+                                                    for (x in 0 until cols) {
+                                                        if (matrix.get(x, y)) {
+                                                            drawRect(
+                                                                color = Color.Black,
+                                                                topLeft = androidx.compose.ui.geometry.Offset(x * cellW, y * cellH),
+                                                                size = androidx.compose.ui.geometry.Size(cellW + 0.5f, cellH + 0.5f)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text("QR истёк", color = Color.Black)
+                                    }
+                                }
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Войти через Email") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { browse("${DesktopLorAccount.serverOrigin()}/auth/oauth/google/start") },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Google OAuth") }
-                        OutlinedButton(
-                            onClick = { browse("${DesktopLorAccount.serverOrigin()}/auth/oauth/github/start") },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("GitHub OAuth") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { qrCode = ""; qrPayload = "" }) {
+                                    Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Обновить QR")
+                                }
+                                TextButton(onClick = { qrMode = false; qrCode = ""; qrPayload = "" }) {
+                                    Text("Назад")
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Войдите в аккаунт LorMusic для синхронизации, публичных плейлистов, комментариев и Lorraine AI.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = { qrMode = true; qrCode = ""; qrPayload = "" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Войти по QR-коду (с телефона)")
+                        }
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = { Text("Email или @username") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Пароль") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        FilledTonalButton(
+                            enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+                            onClick = {
+                                busy = true; status = ""
+                                scope.launch {
+                                    DesktopLorAccount.loginEmail(email, password)
+                                        .onSuccess { status = "Вход выполнен!" }
+                                        .onFailure { status = it.message ?: "Ошибка входа" }
+                                    busy = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Войти через Email") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { browse("${DesktopLorAccount.serverOrigin()}/auth/google/start") },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Google OAuth") }
+                            OutlinedButton(
+                                onClick = { browse("${DesktopLorAccount.serverOrigin()}/auth/github/start") },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("GitHub OAuth") }
+                        }
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

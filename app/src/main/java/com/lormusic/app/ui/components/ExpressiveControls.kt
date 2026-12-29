@@ -50,9 +50,12 @@ fun WavyPlayPauseButton(
     modifier: Modifier = Modifier,
     size: Dp = 76.dp,
     containerColor: Color = MaterialTheme.colorScheme.primary,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimary
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    styleOverride: PlayPauseStyle? = null
 ) {
+    val activeStyle = styleOverride ?: PlayerButtonStyleStore.playPauseStyle
     val view = LocalView.current
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
 
     val waveMorphState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
@@ -111,24 +114,36 @@ fun WavyPlayPauseButton(
             val cy = this.size.height / 2f
             val minDim = this.size.minDimension
 
-            val baseRadius = minDim * 0.445f
-            val gentleWaveAmp = minDim * 0.0195f * waveMorph
-
-            val degrees = if (waveMorph > 0.001f) continuousAngleState.value * waveMorph else 0f
-            rotate(degrees = degrees, pivot = Offset(cx, cy)) {
-                val wavyPath = buildSmoothCookiePath(
-                    cx = cx,
-                    cy = cy,
-                    baseRadius = baseRadius,
-                    amplitude = gentleWaveAmp,
-                    lobes = 12
-                )
-                drawPath(path = wavyPath, color = containerColor)
+            when (activeStyle) {
+                PlayPauseStyle.WAVY -> {
+                    val baseRadius = minDim * 0.445f
+                    val gentleWaveAmp = minDim * 0.0195f * waveMorph
+                    val degrees = if (waveMorph > 0.001f) continuousAngleState.value * waveMorph else 0f
+                    rotate(degrees = degrees, pivot = Offset(cx, cy)) {
+                        val wavyPath = buildSmoothCookiePath(
+                            cx = cx,
+                            cy = cy,
+                            baseRadius = baseRadius,
+                            amplitude = gentleWaveAmp,
+                            lobes = 12
+                        )
+                        drawPath(path = wavyPath, color = containerColor)
+                    }
+                }
+                PlayPauseStyle.CLASSIC -> {
+                    drawCircle(color = containerColor, radius = minDim * 0.45f, center = Offset(cx, cy))
+                }
+                PlayPauseStyle.IOS -> {
+                    // Borderless rounded iOS Play/Pause icon
+                }
             }
+
+            val glyphColor = if (activeStyle == PlayPauseStyle.IOS) onSurfaceColor else contentColor
+            val glyphScale = if (activeStyle == PlayPauseStyle.IOS) 1.48f else 1.0f
 
             if (iconMorph < 0.5f) {
                 val alpha = 1f - (iconMorph * 2f)
-                val triSize = minDim * 0.27f
+                val triSize = minDim * 0.27f * glyphScale
                 playPath.reset()
                 playPath.apply {
                     moveTo(cx - triSize * 0.35f, cy - triSize * 0.52f)
@@ -136,23 +151,37 @@ fun WavyPlayPauseButton(
                     lineTo(cx - triSize * 0.35f, cy + triSize * 0.52f)
                     close()
                 }
-                drawPath(path = playPath, color = contentColor.copy(alpha = alpha))
+                drawPath(path = playPath, color = glyphColor.copy(alpha = alpha))
+                if (activeStyle == PlayPauseStyle.IOS) {
+                    drawPath(
+                        path = playPath,
+                        color = glyphColor.copy(alpha = alpha),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = minDim * 0.07f,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round
+                        )
+                    )
+                }
             } else {
                 val alpha = (iconMorph - 0.5f) * 2f
-                val barWidth = minDim * 0.082f
-                val barHeight = minDim * 0.28f
-                val gap = minDim * 0.062f
-                val corner = CornerRadius(minDim * 0.014f, minDim * 0.014f)
+                val barWidth = minDim * (if (activeStyle == PlayPauseStyle.IOS) 0.14f else 0.082f)
+                val barHeight = minDim * (if (activeStyle == PlayPauseStyle.IOS) 0.44f else 0.28f)
+                val gap = minDim * (if (activeStyle == PlayPauseStyle.IOS) 0.095f else 0.062f)
+                val corner = CornerRadius(
+                    if (activeStyle == PlayPauseStyle.IOS) barWidth * 0.34f else minDim * 0.014f,
+                    if (activeStyle == PlayPauseStyle.IOS) barWidth * 0.34f else minDim * 0.014f
+                )
 
                 drawRoundRect(
-                    color = contentColor.copy(alpha = alpha),
+                    color = glyphColor.copy(alpha = alpha),
                     topLeft = Offset(cx - gap / 2f - barWidth, cy - barHeight / 2f),
                     size = Size(barWidth, barHeight),
                     cornerRadius = corner
                 )
 
                 drawRoundRect(
-                    color = contentColor.copy(alpha = alpha),
+                    color = glyphColor.copy(alpha = alpha),
                     topLeft = Offset(cx + gap / 2f, cy - barHeight / 2f),
                     size = Size(barWidth, barHeight),
                     cornerRadius = corner

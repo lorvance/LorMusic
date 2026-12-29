@@ -1083,12 +1083,20 @@ private fun PlaylistDetailContent(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                } else {
+                    TextButton(onClick = { showPublishDialog = false }) {
+                        Text(strings.understood, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(enabled = !publishingPublic, onClick = { showPublishDialog = false }) {
-                    Text(strings.cancel)
+            dismissButton = if (onlineSongs.isNotEmpty()) {
+                {
+                    TextButton(enabled = !publishingPublic, onClick = { showPublishDialog = false }) {
+                        Text(strings.cancel)
+                    }
                 }
+            } else {
+                null
             }
         )
     }

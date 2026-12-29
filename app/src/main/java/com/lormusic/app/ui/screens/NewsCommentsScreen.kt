@@ -14,12 +14,23 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.lormusic.app.ui.components.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop as playerLayerBackdrop
+import com.lormusic.app.LorraineMarkdown
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.blur
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,6 +91,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun NewsCommentsFullScreen(
     entry: NewsEntry,
+    appLanguageCode: String = "ru",
     enableBlur: Boolean,
     useLiquidGlass: Boolean,
     onOpenUserProfile: (String) -> Unit,
@@ -101,7 +113,71 @@ internal fun NewsCommentsFullScreen(
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var replyTarget by remember { mutableStateOf<NewsComment?>(null) }
+    var editingComment by remember { mutableStateOf<NewsComment?>(null) }
+    var contextMenuComment by remember { mutableStateOf<NewsComment?>(null) }
+    var lastMenuComment by remember { mutableStateOf<NewsComment?>(null) }
+    if (contextMenuComment != null) lastMenuComment = contextMenuComment
     var pendingDeleteComment by remember { mutableStateOf<NewsComment?>(null) }
+    val commentsModernBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    val commentsGlassBackdrops = remember(commentsModernBackdrop) {
+        val source = com.lormusic.app.ui.components.NtBackdropAdapter(commentsModernBackdrop)
+        io.github.ntvien.liquidglass.GlassBackdrops(source, source, samplesContent = true)
+    }
+    val commentsBackdrop = com.lormusic.app.ui.components.backdrop.backdrops.rememberLayerBackdrop(onDraw = {
+        drawRect(colors.background)
+        drawContent()
+    })
+    val animatedMenuBlur by animateDpAsState(
+        targetValue = if (contextMenuComment != null) 26.dp else 0.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "commentMenuBlur"
+    )
+    // Auto-translation state for pinned post and comments
+    var postTitleTranslated by remember(entry.id, appLanguageCode) { mutableStateOf<String?>(null) }
+    var postBodyTranslated by remember(entry.id, appLanguageCode) { mutableStateOf<String?>(null) }
+    val translatedComments = remember(entry.id, appLanguageCode) { mutableStateMapOf<String, String>() }
+    val showOriginalIds = remember(entry.id) { mutableStateMapOf<String, Boolean>() }
+
+    fun needsTranslation(text: String, targetLang: String): Boolean {
+        val clean = text.trim()
+        if (clean.length < 3) return false
+        val cyr = clean.count { it in '\u0400'..'\u04FF' }
+        val lat = clean.count { it in 'a'..'z' || it in 'A'..'Z' }
+        val detected = when {
+            cyr >= lat && cyr > 2 -> when {
+                clean.any { it in "әғқңөұүһӘҒҚҢӨҰҮҺ" } -> "kk"
+                clean.any { it in "єїґЄЇҐ" } -> "uk"
+                else -> "ru"
+            }
+            lat > 2 -> when {
+                clean.any { it in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ" } -> "pl"
+                clean.any { it in "äöüßÄÖÜ" } -> "de"
+                else -> "en"
+            }
+            else -> targetLang
+        }
+        return detected != targetLang
+    }
+
+    LaunchedEffect(entry.id, appLanguageCode) {
+        if (needsTranslation(entry.title + " " + entry.body, appLanguageCode)) {
+            val tt = runCatching { NewsRepository.translateText(entry.title, appLanguageCode) }.getOrNull()
+            val tb = if (entry.body.isNotBlank()) runCatching { NewsRepository.translateText(entry.body, appLanguageCode) }.getOrNull() else null
+            if (!tt.isNullOrBlank()) postTitleTranslated = tt
+            if (!tb.isNullOrBlank()) postBodyTranslated = tb
+        }
+    }
+
+    LaunchedEffect(comments, appLanguageCode) {
+        comments.forEach { c ->
+            if (c.text.isNotBlank() && !translatedComments.containsKey(c.id) && needsTranslation(c.text, appLanguageCode)) {
+                val tr = runCatching { NewsRepository.translateText(c.text, appLanguageCode) }.getOrNull()
+                if (!tr.isNullOrBlank() && !tr.equals(c.text, ignoreCase = true)) {
+                    translatedComments[c.id] = tr
+                }
+            }
+        }
+    }
     var viewingProfileUid by remember { mutableStateOf<String?>(null) }
     var profileBackProgress by remember { mutableFloatStateOf(0f) }
     var attachedBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -152,6 +228,13 @@ internal fun NewsCommentsFullScreen(
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
+    CompositionLocalProvider(
+        io.github.ntvien.liquidglass.LocalGlassBackdrops provides commentsGlassBackdrops,
+        com.lormusic.app.ui.components.LocalModernBackdrop provides commentsModernBackdrop,
+        com.lormusic.app.ui.components.LocalAppBackdrop provides commentsBackdrop,
+        com.lormusic.app.ui.components.LocalAppHazeState provides haze,
+        com.lormusic.app.ui.components.LocalLiquidGlassEnabled provides useLiquidGlass
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -166,11 +249,25 @@ internal fun NewsCommentsFullScreen(
             }
             .background(colors.background)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (animatedMenuBlur > 0.5.dp && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        Modifier.blur(animatedMenuBlur)
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .background(colors.background)
                 .hazeSource(haze)
+                .layerBackdrop(commentsBackdrop)
+                .playerLayerBackdrop(commentsModernBackdrop)
                 .imePadding(),
             contentPadding = PaddingValues(
                 top = statusTop + 74.dp,
@@ -206,7 +303,7 @@ internal fun NewsCommentsFullScreen(
                                 }
                             }
                             Text(
-                                text = entry.title.ifBlank { "LorMusic" },
+                                text = (postTitleTranslated ?: entry.title).ifBlank { "LorMusic" },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.onSurface,
@@ -225,11 +322,12 @@ internal fun NewsCommentsFullScreen(
                                     .clickable { onOpenImage(entry.images, 0) }
                             )
                         }
-                        if (entry.body.isNotBlank()) {
-                            Text(
-                                text = entry.body,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurface.copy(alpha = 0.9f)
+                        val displayPostBody = postBodyTranslated ?: entry.body
+                        if (displayPostBody.isNotBlank()) {
+                            LorraineMarkdown(
+                                text = displayPostBody,
+                                copy = {},
+                                save = { _, _ -> }
                             )
                         }
                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.22f))
@@ -358,7 +456,23 @@ internal fun NewsCommentsFullScreen(
                                     bottomEnd = if (isMine) 6.dp else 20.dp
                                 ),
                                 color = bubbleBg,
-                                modifier = Modifier.widthIn(max = 290.dp)
+                                modifier = Modifier
+                                    .widthIn(max = 290.dp)
+                                    .clip(
+                                        RoundedCornerShape(
+                                            topStart = 20.dp,
+                                            topEnd = 20.dp,
+                                            bottomStart = if (isMine) 20.dp else 6.dp,
+                                            bottomEnd = if (isMine) 6.dp else 20.dp
+                                        )
+                                    )
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = {
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            contextMenuComment = comment
+                                        }
+                                    )
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -393,22 +507,6 @@ internal fun NewsCommentsFullScreen(
                                                 fontSize = 10.sp,
                                                 color = bubbleTextColor.copy(alpha = 0.62f)
                                             )
-                                        }
-                                        if (isMine) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(CircleShape)
-                                                    .clickable { pendingDeleteComment = comment },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.DeleteOutline,
-                                                    contentDescription = null,
-                                                    tint = colors.error.copy(alpha = 0.9f),
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                            }
                                         }
                                     }
 
@@ -464,11 +562,28 @@ internal fun NewsCommentsFullScreen(
                                     }
 
                                     if (comment.text.isNotBlank()) {
+                                        val translated = translatedComments[comment.id]
+                                        val showOrig = showOriginalIds[comment.id] == true
                                         Text(
-                                            text = comment.text,
+                                            text = if (translated != null && !showOrig) translated else comment.text,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = bubbleTextColor
                                         )
+                                        if (translated != null) {
+                                            Text(
+                                                text = if (showOrig) {
+                                                    betaText("Показать перевод", "Show translation", "Показати переклад", "Übersetzung anzeigen", "Pokaż tłumaczenie")
+                                                } else {
+                                                    betaText("Переведено • Показать оригинал", "Translated • Show original", "Перекладено • Показати оригінал", "Übersetzt • Original anzeigen", "Przetłumaczono • Pokaż oryginał")
+                                                },
+                                                fontSize = 10.sp,
+                                                color = bubbleTextColor.copy(alpha = 0.58f),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable { showOriginalIds[comment.id] = !showOrig }
+                                                    .padding(vertical = 1.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -536,11 +651,34 @@ internal fun NewsCommentsFullScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             AnimatedVisibility(
-                visible = replyTarget != null,
+                visible = replyTarget != null || editingComment != null,
                 enter = fadeIn(tween(150)) + expandVertically(),
                 exit = fadeOut(tween(120)) + shrinkVertically()
             ) {
-                replyTarget?.let { rt ->
+                val ed = editingComment
+                val rt = replyTarget
+                if (ed != null) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.surfaceContainerHigh.copy(alpha = 0.94f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.Edit, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(betaText("Редактирование", "Editing", "Редагування", "Bearbeiten", "Edycja"), fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = colors.primary, maxLines = 1)
+                                Text(ed.text, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { editingComment = null; input = "" }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Filled.Close, null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                } else if (rt != null) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = colors.surfaceContainerHigh.copy(alpha = 0.94f),
@@ -649,6 +787,22 @@ internal fun NewsCommentsFullScreen(
                     Surface(
                         onClick = {
                             val txt = input.trim()
+                            val ed = editingComment
+                            if (ed != null) {
+                                if (txt.isBlank()) return@Surface
+                                sending = true
+                                scope.launch {
+                                    LorAccountManager.editNewsComment(ed.id, txt).onSuccess { newTxt ->
+                                        comments = comments.map { if (it.id == ed.id) it.copy(text = newTxt) else it }
+                                        editingComment = null
+                                        input = ""
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, err.message ?: "Error", Toast.LENGTH_SHORT).show()
+                                    }
+                                    sending = false
+                                }
+                                return@Surface
+                            }
                             val img = attachedBytes
                             val rt = replyTarget
                             if (txt.isBlank() && img == null) return@Surface
@@ -696,6 +850,175 @@ internal fun NewsCommentsFullScreen(
                     }
                 }
             }
+        }
+        } // end blurred content Box
+
+        // Smooth animated long-press context menu overlay (Photo 5)
+        AnimatedVisibility(
+            visible = contextMenuComment != null,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(170))
+        ) {
+        val focused = contextMenuComment ?: lastMenuComment
+        if (focused != null) {
+            val isMine = LorAccountManager.currentUser?.id == focused.userId
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { contextMenuComment = null }
+                    .padding(horizontal = 20.dp, vertical = 32.dp),
+                contentAlignment = if (isMine) Alignment.BottomEnd else Alignment.BottomStart
+            ) {
+                Column(
+                    horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.86f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                            ) + slideInVertically(tween(220)) { it / 6 },
+                            exit = scaleOut(targetScale = 0.9f, animationSpec = tween(150))
+                        )
+                        .padding(bottom = 84.dp)
+                ) {
+                    // Context menu card (Photo 5)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF1D1E22).copy(alpha = 0.94f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        tonalElevation = 10.dp,
+                        modifier = Modifier.width(230.dp)
+                    ) {
+                        Column {
+                            // Ответить
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        replyTarget = focused
+                                        editingComment = null
+                                        contextMenuComment = null
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(betaText("Ответить", "Reply", "Відповісти", "Antworten", "Odpowiedz"), color = Color.White, fontSize = 15.sp)
+                                Icon(Icons.AutoMirrored.Filled.Reply, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(19.dp))
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            // Копировать
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("comment", focused.text))
+                                        Toast.makeText(context, com.lormusic.app.model.lText("Скопировано", "Copied", "Скопійовано", "Kopiert", "Skopiowano"), Toast.LENGTH_SHORT).show()
+                                        contextMenuComment = null
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(betaText("Копировать", "Copy", "Копіювати", "Kopieren", "Kopiuj"), color = Color.White, fontSize = 15.sp)
+                                Icon(Icons.Filled.ContentCopy, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                            }
+                            if (isMine) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                // Редактировать
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            editingComment = focused
+                                            replyTarget = null
+                                            input = focused.text
+                                            contextMenuComment = null
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(betaText("Редактировать", "Edit", "Редагувати", "Bearbeiten", "Edytuj"), color = Color.White, fontSize = 15.sp)
+                                    Icon(Icons.Filled.Edit, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                                }
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                // Удалить
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            pendingDeleteComment = focused
+                                            contextMenuComment = null
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(betaText("Удалить", "Delete", "Видалити", "Löschen", "Usuń"), color = Color(0xFFFF5A5F), fontSize = 15.sp)
+                                    Icon(Icons.Filled.DeleteOutline, null, tint = Color(0xFFFF5A5F), modifier = Modifier.size(19.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    // Crisp unblurred focused message bubble (Photo 5)
+                    Surface(
+                        shape = RoundedCornerShape(
+                            topStart = 20.dp,
+                            topEnd = 20.dp,
+                            bottomStart = if (isMine) 20.dp else 6.dp,
+                            bottomEnd = if (isMine) 6.dp else 20.dp
+                        ),
+                        color = if (isMine) Color(0xFF282B33) else colors.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier.widthIn(max = 290.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                ColoredNicknameText(
+                                    name = focused.nickname.ifBlank { focused.username.ifBlank { "LorMusic" } },
+                                    colorStart = focused.nickColorStart,
+                                    colorEnd = focused.nickColorEnd,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    defaultColor = Color.White
+                                )
+                                if (focused.badges.isNotEmpty()) {
+                                    LorUserBadgesRow(badges = focused.badges, compact = true, centered = false, emblemSize = 13.dp)
+                                }
+                                if (focused.createdAt > 0L) {
+                                    Text(
+                                        text = timeFmt.format(Date(focused.createdAt * 1000L)),
+                                        fontSize = 10.sp,
+                                        color = Color.White.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
+                            if (focused.text.isNotBlank()) {
+                                Text(
+                                    text = focused.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         }
 
         // Commenter public profile overlay directly above Comments so predictive-back reveals Comments!
@@ -818,4 +1141,5 @@ internal fun NewsCommentsFullScreen(
             }
         }
     }
+    } // end CompositionLocalProvider
 }

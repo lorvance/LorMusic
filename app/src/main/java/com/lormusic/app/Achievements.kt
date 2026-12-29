@@ -2,6 +2,14 @@ package com.lormusic.app
 
 import android.content.Context
 import android.net.ConnectivityManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -12,12 +20,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.lormusic.app.ui.components.PhysicsSwitch
 import androidx.compose.material3.*
 import com.lormusic.app.model.Song
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 internal class Achievements private constructor(private val app: Context) {
@@ -27,7 +37,7 @@ internal class Achievements private constructor(private val app: Context) {
             instance ?: Achievements(context.applicationContext).also { instance = it }
         }
     }
-    val names = listOf("Первый звук","Меломан","Музыкальный архивариус","На повторе","Любимый исполнитель","Машина времени","Музыкальный путешественник","Без границ","Коллекционер","Архивариус","Музыкальный склад","Мой первый плейлист","Куратор","Идеальный порядок","Независимость","Красная сторона","Оранжевая сторона","Двойной агент","Исследователь","Облачный коллекционер","Стекольщик","Стекольный завод","Минималист","Дизайнер","Хамелеон","Олдфаг","Сам себе дизайнер","Двери гнутся","Холодный линукс","Вайбкодер","Кириешки","I don't know what LorMusic is","А где музыка?","Передумал","Кто выключил свет?","Стекло разбилось","Сочный пингвин","Подозрительный пользователь","Зачем тебе вайбкод","Бета-тестер","Охотник за багами","Ветеран LorMusic","У истоков","Создатель")
+    val names = listOf("Первый звук","Меломан","Музыкальный архивариус","На повторе","Любимый исполнитель","Машина времени","Музыкальный путешественник","Без границ","Коллекционер","Архивариус","Музыкальный склад","Мой первый плейлист","Куратор","Идеальный порядок","Независимость","Красная сторона","Оранжевая сторона","Двойной агент","Исследователь","Облачный коллекционер","Стекольщик","Стекольный завод","Минималист","Дизайнер","Хамелеон","Олдфаг","Сам себе дизайнер","Двери гнутся","Холодный линукс","Вайбкодер","Кириешки","I don't know what LorMusic is","А где музыка?","Передумал","Кто выключил свет?","Стекло разбилось","Сочный пингвин","Подозрительный пользователь","Зачем тебе вайбкод","Бета-тестер","Охотник за багами","Ветеран LorMusic","У истоков","Создатель","Первая победа","Гроза кота","Мастер шашек")
     val hints = listOf("Прослушать первый трек","Прослушать 100 разных треков","Прослушать 1000 разных треков","Прослушать один трек 5 раз","Послушать 20 разных треков одного исполнителя","Вернуться к треку спустя месяц","Послушать 50 разных исполнителей","Послушать музыку из всех источников","Добавить в избранное 10 треков","Добавить в избранное 100 треков","Собрать 1000 треков в медиатеке","Создать плейлист","Создать 5 плейлистов","Изменить метаданные трека","Послушать локальный трек без интернета","Войти в YouTube Music","Войти в SoundCloud","Войти в оба сервиса","Воспроизвести результат поиска","Собрать треки обоих сервисов в одном плейлисте","Включить Liquid Glass","Выставить мощность стекла на 100%","Отключить декоративные эффекты","Изменить акцентный цвет","Сменить иконку 5 раз","Выбрать классическую иконку","Изменить порядок кнопок навигации")
     private val prefs = app.getSharedPreferences("achievements", Context.MODE_PRIVATE)
     var enabled by mutableStateOf(prefs.getBoolean("enabled",false))
@@ -144,6 +154,14 @@ internal class Achievements private constructor(private val app: Context) {
     }
 }
 
+internal val ARCHIVED_ACHIEVEMENT_IDS = setOf(16, 17, 18, 20)
+
+internal fun achievementTitleForId(id: Int, language: String = "ru"): String? {
+    if (id <= 0) return null
+    val list = awardNames[language] ?: return listOf("Первый звук","Меломан","Музыкальный архивариус","На повторе","Любимый исполнитель","Машина времени","Музыкальный путешественник","Без границ","Коллекционер","Архивариус","Музыкальный склад","Мой первый плейлист","Куратор","Идеальный порядок","Независимость","Красная сторона","Оранжевая сторона","Двойной агент","Исследователь","Облачный коллекционер","Стекольщик","Стекольный завод","Минималист","Дизайнер","Хамелеон","Олдфаг","Сам себе дизайнер","Двери гнутся","Холодный линукс","Вайбкодер","Кириешки","I don't know what LorMusic is","А где музыка?","Передумал","Кто выключил свет?","Стекло разбилось","Сочный пингвин","Подозрительный пользователь","Зачем тебе вайбкод","Бета-тестер","Охотник за багами","Ветеран LorMusic","У истоков","Создатель","Первая победа","Гроза кота","Мастер шашек").getOrNull(id - 1)
+    return list.getOrNull(id - 1)
+}
+
 internal fun Achievements.notification(id: Int, language: String): String =
     (when (language) {
         "ru" -> "Достижение открыто"
@@ -151,13 +169,13 @@ internal fun Achievements.notification(id: Int, language: String): String =
         "de" -> "Erfolg freigeschaltet"
         "pl" -> "Osiągnięcie odblokowane"
         else -> "Achievement unlocked"
-    }) + " · " + (awardNames[language] ?: names)[id - 1]
+    }) + " · " + ((awardNames[language] ?: names).getOrNull(id - 1) ?: "#$id")
 
 private val awardNames = mapOf(
-    "en" to "First Sound|Music Lover|Music Archivist|On Repeat|Favorite Artist|Time Machine|Musical Traveler|Without Borders|Collector|Archivist|Music Warehouse|My First Playlist|Curator|Perfect Order|Independence|Red Side|Orange Side|Double Agent|Explorer|Cloud Collector|Glazier|Glass Factory|Minimalist|Designer|Chameleon|Old Timer|My Own Designer|Doors Bend|Cold Linux|Vibe Coder|Kirieshki|I don't know what LorMusic is|Where's the Music?|Changed My Mind|Who Turned Off the Lights?|Broken Glass|Juicy Penguin|Suspicious User|Why Vibe Code?|Beta Tester|Bug Hunter|LorMusic Veteran|From the Start|Creator".split('|'),
-    "uk" to "Перший звук|Меломан|Музичний архіваріус|На повторі|Улюблений виконавець|Машина часу|Музичний мандрівник|Без кордонів|Колекціонер|Архіваріус|Музичний склад|Мій перший плейліст|Куратор|Ідеальний порядок|Незалежність|Червоний бік|Помаранчевий бік|Подвійний агент|Дослідник|Хмарний колекціонер|Скляр|Скляний завод|Мінімаліст|Дизайнер|Хамелеон|Старожил|Сам собі дизайнер|Двері гнуться|Холодний Linux|Вайбкодер|Кирієшки|I don't know what LorMusic is|А де музика?|Передумав|Хто вимкнув світло?|Скло розбилося|Соковитий пінгвін|Підозрілий користувач|Навіщо тобі вайбкод?|Бета-тестер|Мисливець на баги|Ветеран LorMusic|Біля витоків|Творець".split('|'),
-    "de" to "Erster Klang|Musikfan|Musikarchivar|Auf Repeat|Lieblingsinterpret|Zeitmaschine|Musikreisender|Grenzenlos|Sammler|Archivar|Musiklager|Meine erste Playlist|Kurator|Perfekte Ordnung|Unabhängigkeit|Rote Seite|Orange Seite|Doppelagent|Entdecker|Cloud-Sammler|Glaser|Glasfabrik|Minimalist|Designer|Chamäleon|Alter Hase|Mein eigenes Design|Verbogene Türen|Kaltes Linux|Vibe-Coder|Kirijeschki|I don't know what LorMusic is|Wo ist die Musik?|Umgedacht|Wer hat das Licht ausgemacht?|Glasscherben|Saftiger Pinguin|Verdächtiger Nutzer|Warum Vibe Coding?|Betatester|Bugjäger|LorMusic-Veteran|Von Anfang an|Schöpfer".split('|'),
-    "pl" to "Pierwszy dźwięk|Meloman|Archiwista muzyczny|Na okrągło|Ulubiony wykonawca|Wehikuł czasu|Muzyczny podróżnik|Bez granic|Kolekcjoner|Archiwista|Magazyn muzyki|Moja pierwsza playlista|Kurator|Idealny porządek|Niezależność|Czerwona strona|Pomarańczowa strona|Podwójny agent|Odkrywca|Kolekcjoner w chmurze|Szklarz|Huta szkła|Minimalista|Projektant|Kameleon|Stary wyjadacz|Własny projekt|Drzwi się wyginają|Zimny Linux|Vibe Coder|Kirieszki|I don't know what LorMusic is|Gdzie jest muzyka?|Zmiana zdania|Kto zgasił światło?|Rozbite szkło|Soczysty pingwin|Podejrzany użytkownik|Po co ci vibe coding?|Beta tester|Łowca błędów|Weteran LorMusic|Od początku|Twórca".split('|')
+    "en" to "First Sound|Music Lover|Music Archivist|On Repeat|Favorite Artist|Time Machine|Musical Traveler|Without Borders|Collector|Archivist|Music Warehouse|My First Playlist|Curator|Perfect Order|Independence|Red Side|Orange Side|Double Agent|Explorer|Cloud Collector|Glazier|Glass Factory|Minimalist|Designer|Chameleon|Old Timer|My Own Designer|Doors Bend|Cold Linux|Vibe Coder|Kirieshki|I don't know what LorMusic is|Where's the Music?|Changed My Mind|Who Turned Off the Lights?|Broken Glass|Juicy Penguin|Suspicious User|Why Vibe Code?|Beta Tester|Bug Hunter|LorMusic Veteran|From the Start|Creator|First Victory|Cat Tamer|Checkers Master".split('|'),
+    "uk" to "Перший звук|Меломан|Музичний архіваріус|На повторі|Улюблений виконавець|Машина часу|Музичний мандрівник|Без кордонів|Колекціонер|Архіваріус|Музичний склад|Мій перший плейліст|Куратор|Ідеальний порядок|Незалежність|Червоний бік|Помаранчевий бік|Подвійний агент|Дослідник|Хмарний колекціонер|Скляр|Скляний завод|Мінімаліст|Дизайнер|Хамелеон|Старожил|Сам собі дизайнер|Двері гнуться|Холодний Linux|Вайбкодер|Кирієшки|I don't know what LorMusic is|А де музика?|Передумав|Хто вимкнув світло?|Скло розбилося|Соковитий пінгвін|Підозрілий користувач|Навіщо тобі вайбкод?|Бета-тестер|Мисливець на баги|Ветеран LorMusic|Біля витоків|Творець|Перша перемога|Гроза кота|Майстер шашок".split('|'),
+    "de" to "Erster Klang|Musikfan|Musikarchivar|Auf Repeat|Lieblingsinterpret|Zeitmaschine|Musikreisender|Grenzenlos|Sammler|Archivar|Musiklager|Meine erste Playlist|Kurator|Perfekte Ordnung|Unabhängigkeit|Rote Seite|Orange Seite|Doppelagent|Entdecker|Cloud-Sammler|Glaser|Glasfabrik|Minimalist|Designer|Chamäleon|Alter Hase|Mein eigenes Design|Verbogene Türen|Kaltes Linux|Vibe-Coder|Kirijeschki|I don't know what LorMusic is|Wo ist die Musik?|Umgedacht|Wer hat das Licht ausgemacht?|Glasscherben|Saftiger Pinguin|Verdächtiger Nutzer|Warum Vibe Coding?|Betatester|Bugjäger|LorMusic-Veteran|Von Anfang an|Schöpfer|Erster Sieg|Katzenbändiger|Dame-Meister".split('|'),
+    "pl" to "Pierwszy dźwięk|Meloman|Archiwista muzyczny|Na okrągło|Ulubiony wykonawca|Wehikuł czasu|Muzyczny podróżnik|Bez granic|Kolekcjoner|Archiwista|Magazyn muzyki|Moja pierwsza playlista|Kurator|Idealny porządek|Niezależność|Czerwona strona|Pomarańczowa strona|Podwójny agent|Odkrywca|Kolekcjoner w chmurze|Szklarz|Huta szkła|Minimalista|Projektant|Kameleon|Stary wyjadacz|Własny projekt|Drzwi się wyginają|Zimny Linux|Vibe Coder|Kirieszki|I don't know what LorMusic is|Gdzie jest muzyka?|Zmiana zdania|Kto zgasił światło?|Rozbite szkło|Soczysty pingwin|Podejrzany użytkownik|Po co ci vibe coding?|Beta tester|Łowca błędów|Weteran LorMusic|Od początku|Twórca|Pierwsze zwycięstwo|Pogromca kota|Mistrz warcabów".split('|')
 )
 
 private val awardHints = mapOf(
@@ -169,18 +187,22 @@ private val awardHints = mapOf(
 
 @Composable
 internal fun AchievementSettings(store: Achievements, language: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val names = awardNames[language] ?: store.names
     val hints = awardHints[language] ?: store.hints
     val shapes = RoundedCornerShape(20.dp)
     val colors = MaterialTheme.colorScheme
-    val visibleIds = (1..44).filterNot { it in setOf(40, 41, 44) }
+    val pinnedId = com.lormusic.app.data.LorAccountManager.currentUser?.pinnedAchievementId ?: 0
+    val visibleIds = (1..47).filterNot { it in setOf(40, 41, 44) || (it in ARCHIVED_ACHIEVEMENT_IDS && it !in store.unlocked) }
     val sections = listOf(
-        Triple(beta190Text("Прослушивание", "Listening", "Прослуховування", "Hören", "Słuchanie"), beta190Text("Прослушивание музыки", "Listening to music", "Прослуховування музики", "Musik hören", "Słuchanie muzyki"), 1..8),
-        Triple(beta190Text("Медиатека", "Library", "Медіатека", "Mediathek", "Biblioteka"), beta190Text("Медиатека", "Library", "Медіатека", "Mediathek", "Biblioteka"), 9..15),
-        Triple(beta190Text("Сервисы", "Services", "Сервіси", "Dienste", "Serwisy"), beta190Text("Музыкальные сервисы", "Music services", "Музичні сервіси", "Musikdienste", "Serwisy muzyczne"), 16..20),
-        Triple(beta190Text("Кастомизация", "Customization", "Персоналізація", "Personalisierung", "Personalizacja"), beta190Text("Кастомизация", "Customization", "Персоналізація", "Personalisierung", "Personalizacja"), 21..27),
-        Triple(beta190Text("Секретные", "Secret", "Секретні", "Geheim", "Sekretne"), beta190Text("Секретные достижения", "Secret achievements", "Секретні досягнення", "Geheime Erfolge", "Sekretne osiągnięcia"), 28..39),
-        Triple(beta190Text("Эксклюзивные", "Exclusive", "Ексклюзивні", "Exklusiv", "Ekskluzywne"), beta190Text("Эксклюзивные достижения", "Exclusive achievements", "Ексклюзивні досягнення", "Exklusive Erfolge", "Ekskluzywne osiągnięcia"), 42..43),
+        Triple(beta190Text("Прослушивание", "Listening", "Прослуховування", "Hören", "Słuchanie"), beta190Text("Прослушивание музыки", "Listening to music", "Прослуховування музики", "Musik hören", "Słuchanie muzyki"), (1..8).toList()),
+        Triple(beta190Text("Медиатека", "Library", "Медіатека", "Mediathek", "Biblioteka"), beta190Text("Медиатека", "Library", "Медіатека", "Mediathek", "Biblioteka"), (9..15).toList()),
+        Triple(beta190Text("Сервисы", "Services", "Сервіси", "Dienste", "Serwisy"), beta190Text("Музыкальные сервисы", "Music services", "Музичні сервіси", "Musikdienste", "Serwisy muzyczne"), (16..20).filter { it !in ARCHIVED_ACHIEVEMENT_IDS || it in store.unlocked }),
+        Triple(beta190Text("Шашки", "Checkers", "Шашки", "Dame", "Warcaby"), beta190Text("Шашки с котом", "Checkers with the cat", "Шашки з котом", "Dame mit der Katze", "Warcaby z kotem"), (45..47).toList()),
+        Triple(beta190Text("Кастомизация", "Customization", "Персоналізація", "Personalisierung", "Personalizacja"), beta190Text("Кастомизация", "Customization", "Персоналізація", "Personalisierung", "Personalizacja"), (21..27).toList()),
+        Triple(beta190Text("Секретные", "Secret", "Секретні", "Geheim", "Sekretne"), beta190Text("Секретные достижения", "Secret achievements", "Секретні досягнення", "Geheime Erfolge", "Sekretne osiągnięcia"), (28..39).toList()),
+        Triple(beta190Text("Эксклюзивные", "Exclusive", "Ексклюзивні", "Exklusiv", "Ekskluzywne"), beta190Text("Эксклюзивные достижения", "Exclusive achievements", "Ексклюзивні досягнення", "Exklusive Erfolge", "Ekskluzywne osiągnięcia"), (42..43).toList()),
     )
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,34 +236,103 @@ internal fun AchievementSettings(store: Achievements, language: String) {
                     FilterChip(selected = expanded == i, onClick = { expanded = i }, label = { Text(section.first) })
                 }
             }
-            val icons = listOf(Icons.Filled.MusicNote, Icons.Filled.Layers, Icons.Filled.Cloud, Icons.Filled.Palette, Icons.Filled.Flag, Icons.Filled.EmojiEvents)
+            val icons = listOf(Icons.Filled.MusicNote, Icons.Filled.Layers, Icons.Filled.Cloud, Icons.Filled.Pets, Icons.Filled.Palette, Icons.Filled.Flag, Icons.Filled.EmojiEvents)
             sections.forEachIndexed { index, section ->
-                Surface(onClick = { expanded = if (expanded == index) -1 else index }, shape = shapes, color = colors.surfaceContainerLow) {
+                val isSectionExpanded = expanded == index
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (isSectionExpanded) 180f else 0f,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                    label = "achArrow_$index"
+                )
+                Surface(onClick = { expanded = if (isSectionExpanded) -1 else index }, shape = shapes, color = colors.surfaceContainerLow) {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text(section.second) },
                         leadingContent = { Icon(icons[index], null) },
-                        trailingContent = { Icon(if (expanded == index) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) }
+                        trailingContent = { Icon(Icons.Filled.ExpandMore, null, modifier = Modifier.rotate(arrowRotation)) }
                     )
                 }
-                if (expanded == index) section.third.forEach { id ->
+                AnimatedVisibility(
+                    visible = isSectionExpanded,
+                    enter = expandVertically(
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f),
+                        expandFrom = Alignment.Top
+                    ) + fadeIn(tween(190)),
+                    exit = shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 440f),
+                        shrinkTowards = Alignment.Top
+                    ) + fadeOut(tween(140))
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        section.third.forEach { id ->
                     val done = id in store.unlocked
+                    val isArchived = id in ARCHIVED_ACHIEVEMENT_IDS
+                    val isPinned = done && pinnedId == id
                     val hidden = !done && id in 28..39
                     val progress = if (done || hidden) null else store.progress(id)
-                    Surface(shape = shapes, color = if (done) colors.primaryContainer.copy(alpha = .34f) else colors.surfaceContainerLow,
-                        border = if (done) BorderStroke(1.dp, colors.primary.copy(alpha = .65f)) else null) {
+                    val pinnedToast = beta190Text("Закреплено в профиле", "Pinned to profile", "Закріплено в профілі", "Im Profil angeheftet", "Przypięto do profilu")
+                    val unpinnedToast = beta190Text("Откреплено из профиля", "Unpinned from profile", "Відкріплено з профілю", "Vom Profil gelöst", "Odpięto z profilu")
+                    Surface(
+                        shape = shapes,
+                        color = if (done) colors.primaryContainer.copy(alpha = .34f) else colors.surfaceContainerLow,
+                        border = if (done) BorderStroke(1.dp, colors.primary.copy(alpha = .65f)) else null
+                    ) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = { Text(if (hidden) beta190Text("Секретное достижение", "Secret achievement", "Секретне досягнення", "Geheimer Erfolg", "Sekretne osiągnięcie") else names[id - 1]) },
+                            headlineContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(if (hidden) beta190Text("Секретное достижение", "Secret achievement", "Секретне досягнення", "Geheimer Erfolg", "Sekretne osiągnięcie") else names.getOrElse(id - 1) { "#$id" })
+                                    if (isArchived) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = colors.surfaceContainerHighest,
+                                            border = BorderStroke(0.8.dp, colors.outlineVariant)
+                                        ) {
+                                            Text(
+                                                text = beta190Text("Архивное", "Archived", "Архівне", "Archiviert", "Archiwalne"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                             supportingContent = { Text(hints.getOrNull(id - 1) ?: when (id) {
                                 42 -> beta190Text("Пользоваться приложением больше года", "Use the app for more than a year", "Користуватися застосунком понад рік", "Nutze die App länger als ein Jahr", "Używaj aplikacji przez ponad rok")
                                 43 -> beta190Text("Пользоваться LorMusic до версии 1.8.0", "Use LorMusic before version 1.8.0", "Користуватися LorMusic до версії 1.8.0", "Nutze LorMusic vor Version 1.8.0", "Używaj LorMusic przed wersją 1.8.0")
+                                45 -> beta190Text("Обыграть кота в шашки 1 раз", "Beat the cat in checkers once", "Обіграти кота в шашки 1 раз", "Besiege die Katze einmal in Dame", "Pokonaj kota w warcaby 1 raz")
+                                46 -> beta190Text("Обыграть «Кота учёного» на высокой сложности", "Beat Scholar Cat on high difficulty", "Обіграти «Кота ученого» на високій складності", "Besiege die Gelehrte Katze auf schwer", "Pokonaj Uczonego kota na wysokim poziomie")
+                                47 -> beta190Text("Одержать 10 побед над котом в шашках", "Win 10 games against the cat in checkers", "Здобути 10 перемог над котом у шашках", "Gewinne 10 Spiele gegen die Katze", "Wygraj 10 partii z kotem w warcaby")
                                 else -> if (done) beta190Text("Открыто", "Unlocked", "Відкрито", "Freigeschaltet", "Odblokowane") else beta190Text("Условие скрыто", "Requirement hidden", "Умову приховано", "Bedingung verborgen", "Warunek ukryty")
                             }) },
                             leadingContent = { AwardBadge(if (hidden) Icons.Filled.Lock else icons[index], done) },
                             trailingContent = {
-                                if (done) Icon(Icons.Filled.CheckCircle, beta190Text("Получено", "Earned", "Отримано", "Erreicht", "Zdobyte"), tint = colors.primary)
-                                else if (progress != null) {
+                                if (done) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+                                            IconButton(
+                                                onClick = {
+                                                    val nextPin = if (isPinned) 0 else id
+                                                    scope.launch {
+                                                        if (com.lormusic.app.data.LorAccountManager.setPinnedAchievement(context, nextPin)) {
+                                                            android.widget.Toast.makeText(context, if (nextPin > 0) pinnedToast else unpinnedToast, android.widget.Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.PushPin,
+                                                    contentDescription = beta190Text("Закрепить в профиле", "Pin to profile", "Закріпити в профілі", "Im Profil anheften", "Przypnij do profilu"),
+                                                    tint = if (isPinned) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Icon(Icons.Filled.CheckCircle, beta190Text("Получено", "Earned", "Отримано", "Erreicht", "Zdobyte"), tint = colors.primary)
+                                    }
+                                } else if (progress != null) {
                                     val (current, target) = progress
                                     Column(Modifier.width(72.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Text("$current / $target", style = MaterialTheme.typography.labelSmall)
@@ -250,6 +341,8 @@ internal fun AchievementSettings(store: Achievements, language: String) {
                                 } else Icon(Icons.Filled.Lock, beta190Text("Закрыто", "Locked", "Заблоковано", "Gesperrt", "Zablokowane"), tint = colors.onSurfaceVariant)
                             }
                         )
+                    }
+                }
                     }
                 }
             }

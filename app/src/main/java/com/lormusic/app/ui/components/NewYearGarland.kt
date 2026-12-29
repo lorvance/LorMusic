@@ -36,6 +36,8 @@ private var newYearModeState: MutableState<Boolean>? = null
 private var snowModeState: MutableState<Boolean>? = null
 private var legacyDesignState: MutableState<Boolean>? = null
 private var liquidGlassJoinedNavState: MutableState<Boolean>? = null
+private var lyricsKeepScreenOnState: MutableState<Boolean>? = null
+private var lyricsBlurInactiveState: MutableState<Boolean>? = null
 
 fun newYearModePreference(context: Context): MutableState<Boolean> =
     newYearModeState ?: mutableStateOf(
@@ -76,13 +78,37 @@ fun setLegacyDesign(context: Context, enabled: Boolean) {
 fun liquidGlassJoinedNavPreference(context: Context): MutableState<Boolean> =
     liquidGlassJoinedNavState ?: mutableStateOf(
         context.getSharedPreferences("lormusic_extra_prefs", Context.MODE_PRIVATE)
-            .getBoolean("liquid_glass_joined_nav", false)
+            .getBoolean("liquid_glass_joined_nav_v2", true)
     ).also { liquidGlassJoinedNavState = it }
 
 fun setLiquidGlassJoinedNav(context: Context, enabled: Boolean) {
     liquidGlassJoinedNavPreference(context).value = enabled
     context.getSharedPreferences("lormusic_extra_prefs", Context.MODE_PRIVATE)
-        .edit().putBoolean("liquid_glass_joined_nav", enabled).apply()
+        .edit().putBoolean("liquid_glass_joined_nav_v2", enabled).apply()
+}
+
+fun lyricsKeepScreenOnPreference(context: Context): MutableState<Boolean> =
+    lyricsKeepScreenOnState ?: mutableStateOf(
+        context.getSharedPreferences("lormusic_extra_prefs", Context.MODE_PRIVATE)
+            .getBoolean("lyrics_keep_screen_on", true)
+    ).also { lyricsKeepScreenOnState = it }
+
+fun setLyricsKeepScreenOn(context: Context, enabled: Boolean) {
+    lyricsKeepScreenOnPreference(context).value = enabled
+    context.getSharedPreferences("lormusic_extra_prefs", Context.MODE_PRIVATE)
+        .edit().putBoolean("lyrics_keep_screen_on", enabled).apply()
+}
+
+fun lyricsBlurInactivePreference(context: Context): MutableState<Boolean> =
+    lyricsBlurInactiveState ?: mutableStateOf(
+        context.getSharedPreferences("lormusic_extra_prefs", Context.MODE_PRIVATE)
+            .getBoolean("lyrics_blur_inactive", true)
+    ).also { lyricsBlurInactiveState = it }
+
+fun setLyricsBlurInactive(context: Context, enabled: Boolean) {
+    lyricsBlurInactivePreference(context).value = enabled
+    context.getSharedPreferences("lormusic_extra_prefs", Context.MODE_PRIVATE)
+        .edit().putBoolean("lyrics_blur_inactive", enabled).apply()
 }
 
 @Composable

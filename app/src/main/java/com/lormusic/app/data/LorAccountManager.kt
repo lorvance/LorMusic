@@ -50,7 +50,8 @@ data class LorUser(
     val profileBgStart: String = "",
     val profileBgEnd: String = "",
     val limitResets: Int = 1,
-    val checkersWins: Int = 0
+    val checkersWins: Int = 0,
+    val pinnedAchievementId: Int = 0
 ) {
     val displayName: String
         get() = nickname.ifBlank { username.ifBlank { email.substringBefore("@").ifBlank { "LorMusic" } } }
@@ -84,7 +85,8 @@ data class LorPublicUser(
     val publicId: Int = 0,
     val favTrack: LorFavTrack? = null,
     val profileBgStart: String = "",
-    val profileBgEnd: String = ""
+    val profileBgEnd: String = "",
+    val pinnedAchievementId: Int = 0
 ) {
     val displayName: String
         get() = nickname.ifBlank { username.ifBlank { "LorMusic" } }
@@ -273,6 +275,7 @@ object LorAccountManager {
                 .put("profile_bg_end", user.profileBgEnd)
                 .put("limit_resets", user.limitResets)
                 .put("checkers_wins", user.checkersWins)
+                .put("pinned_achievement_id", user.pinnedAchievementId)
                 .apply {
                     user.favTrack?.let { put("fav_track", encodeFavTrack(it)) }
                 }
@@ -336,7 +339,8 @@ object LorAccountManager {
         profileBgStart = o.optString("profile_bg_start", ""),
         profileBgEnd = o.optString("profile_bg_end", ""),
         limitResets = o.optInt("limit_resets", 1),
-        checkersWins = o.optInt("checkers_wins", 0)
+        checkersWins = o.optInt("checkers_wins", 0),
+        pinnedAchievementId = o.optInt("pinned_achievement_id", 0)
     )
 
     fun openOAuth(context: Context, provider: String) {
@@ -663,7 +667,8 @@ object LorAccountManager {
                     publicId = u.optInt("public_id", 0),
                     favTrack = parseFavTrack(u.optJSONObject("fav_track")),
                     profileBgStart = u.optString("profile_bg_start", ""),
-                    profileBgEnd = u.optString("profile_bg_end", "")
+                    profileBgEnd = u.optString("profile_bg_end", ""),
+                    pinnedAchievementId = u.optInt("pinned_achievement_id", 0)
                 )
             } finally {
                 conn.disconnect()
@@ -961,6 +966,23 @@ object LorAccountManager {
             postJson("/news/comments/delete", JSONObject().put("comment_id", commentId), auth = true)
             true
         }.getOrDefault(false)
+    }
+
+    suspend fun editNewsComment(commentId: String, newText: String): Result<String> = withContext(Dispatchers.IO) {
+        postJson("/news/comments/edit", JSONObject().put("comment_id", commentId).put("text", newText.trim()), auth = true)
+            .map { it.optString("text", newText.trim()) }
+    }
+
+    suspend fun setPinnedAchievement(context: Context, achievementId: Int): Boolean = withContext(Dispatchers.IO) {
+        val res = postJson("/auth/pinned-achievement", JSONObject().put("achievement_id", achievementId), auth = true)
+        res.onSuccess { json ->
+            val uObj = json.optJSONObject("user")
+            val updated = if (uObj != null) parseUser(uObj) else currentUser?.copy(pinnedAchievementId = achievementId)
+            if (updated != null) {
+                withContext(Dispatchers.Main) { persist(context, token, updated, uObj) }
+            }
+        }
+        res.isSuccess
     }
 
     suspend fun createQrLogin(): Result<Pair<String, String>> = withContext(Dispatchers.IO) {

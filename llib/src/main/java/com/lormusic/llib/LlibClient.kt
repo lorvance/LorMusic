@@ -134,12 +134,41 @@ object LlibClient {
         suspend fun revokeDevice(sessionId: String): Result<Unit> =
             LlibTransport.postJson("/auth/sessions/revoke", JSONObject().put("session_id", sessionId), auth = true).map {}
 
-        suspend fun publicProfile(userId: String): Result<LlibUser> =
-            LlibTransport.getJson("/auth/public-profile?user_id=${enc(userId)}", auth = true)
+        suspend fun setPinnedAchievement(achievementId: Int): Result<LlibUser> =
+            LlibTransport.postJson(
+                "/auth/pinned-achievement",
+                JSONObject().put("achievement_id", achievementId.coerceAtLeast(0)),
+                auth = true
+            ).map { parseUser(it.getJSONObject("user")) }
+
+        suspend fun recordCheckersWin(): Result<LlibUser> =
+            LlibTransport.postJson("/auth/checkers/win", JSONObject(), auth = true)
+                .map { parseUser(it.getJSONObject("user")) }
+
+        suspend fun createQrLogin(): Result<Pair<String, String>> =
+            LlibTransport.postJson("/auth/qr/create", JSONObject(), auth = false)
+                .map { it.getString("code") to it.getString("qr_payload") }
+
+        suspend fun approveQrLogin(code: String): Result<Unit> =
+            LlibTransport.postJson("/auth/qr/approve", JSONObject().put("code", code.trim()), auth = true).map {}
+
+        suspend fun pollQrLogin(code: String): Result<Pair<String, LlibUser?>> =
+            LlibTransport.getJson("/auth/qr/poll?code=${enc(code.trim())}", auth = false).map { res ->
+                val status = res.optString("status", "pending")
+                val tok = res.optString("token", "")
+                val uObj = res.optJSONObject("user")
+                if (status == "approved" && tok.isNotBlank()) {
+                    LlibTransport.bearerToken = tok
+                }
+                status to (uObj?.let { parseUser(it) })
+            }
+
+        suspend fun publicProfile(userIdOrUsername: String): Result<LlibUser> =
+            LlibTransport.getJson("/users/${enc(userIdOrUsername.trim())}", auth = false)
                 .map { parseUser(it.getJSONObject("user")) }
 
         suspend fun searchUsers(query: String): Result<List<LlibUser>> =
-            LlibTransport.getJson("/auth/users/search?q=${enc(query.trim())}", auth = true).map { res ->
+            LlibTransport.getJson("/users/search?q=${enc(query.trim())}", auth = false).map { res ->
                 val arr = res.optJSONArray("users") ?: JSONArray()
                 List(arr.length()) { parseUser(arr.getJSONObject(it)) }
             }
@@ -200,12 +229,22 @@ object LlibClient {
                 List(arr.length()) { parseComment(arr.getJSONObject(it), postId) }
             }
 
-        suspend fun postComment(postId: String, text: String): Result<LlibComment> =
+        suspend fun postComment(postId: String, text: String, replyToId: String = ""): Result<LlibComment> =
             LlibTransport.postJson(
                 "/news/comments",
-                JSONObject().put("post_id", postId).put("text", text.trim().take(500)),
+                JSONObject()
+                    .put("post_id", postId)
+                    .put("text", text.trim().take(500))
+                    .apply { if (replyToId.isNotBlank()) put("reply_to_id", replyToId.trim()) },
                 auth = true
             ).map { parseComment(it.getJSONObject("comment"), postId) }
+
+        suspend fun editComment(commentId: String, newText: String): Result<String> =
+            LlibTransport.postJson(
+                "/news/comments/edit",
+                JSONObject().put("comment_id", commentId).put("text", newText.trim().take(500)),
+                auth = true
+            ).map { it.optString("text", newText.trim()) }
 
         suspend fun deleteComment(commentId: String): Result<Unit> =
             LlibTransport.postJson("/news/comments/delete", JSONObject().put("comment_id", commentId), auth = true).map {}
@@ -256,7 +295,7 @@ object LlibClient {
 
     private fun parseUser(o: JSONObject): LlibUser {
         val bArr = o.optJSONArray("badges") ?: JSONArray()
-        val ft = o.optJSONObject("favorite_track")?.let {
+        val ft = (o.optJSONObject("fav_track") ?: o.optJSONObject("favorite_track"))?.let {
             val id = it.optString("id")
             if (id.isBlank()) null else LlibFavTrack(
                 id = id,
@@ -285,6 +324,8 @@ object LlibClient {
             profileBgStart = o.optString("profile_bg_start"),
             profileBgEnd = o.optString("profile_bg_end"),
             limitResets = o.optInt("limit_resets", 0),
+            checkersWins = o.optInt("checkers_wins", 0),
+            pinnedAchievementId = o.optInt("pinned_achievement_id", 0),
             favoriteTrack = ft
         )
     }
@@ -334,6 +375,7 @@ object LlibClient {
 
     private fun parseComment(o: JSONObject, postId: String): LlibComment {
         val bArr = o.optJSONArray("badges") ?: JSONArray()
+        val img = o.optString("image_url", "")
         return LlibComment(
             id = o.optString("id"),
             postId = o.optString("post_id", postId),
@@ -342,7 +384,11 @@ object LlibClient {
             username = o.optString("username"),
             badges = List(bArr.length()) { bArr.optString(it) }.filter { it.isNotBlank() },
             text = o.optString("text"),
-            createdAt = o.optLong("created_at", 0L)
+            createdAt = o.optLong("created_at", 0L),
+            replyToId = o.optString("reply_to_id", ""),
+            replyToAuthor = o.optString("reply_to_author", ""),
+            replyToText = o.optString("reply_to_text", ""),
+            imageUrl = if (img.isNotBlank()) LlibTransport.fullUrl(img) else ""
         )
     }
 }

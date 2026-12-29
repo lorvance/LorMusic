@@ -28,7 +28,7 @@ internal class Game(private val context: Context) {
     var board by mutableStateOf(prefs.getString("board", null)?.let(Board::read) ?: Board()); private set
     /** 1 when the person has to move, -1 when the cat has. */
     var turn by mutableIntStateOf(prefs.getInt("turn", 1).let { if (it == -1) -1 else 1 }); private set
-    var level by mutableStateOf(Level.EASY); private set
+    var level by mutableStateOf(Level.entries.getOrElse(prefs.getInt("level_v1101", Level.MIDDLE.ordinal)) { Level.MIDDLE }); private set
     var loud by mutableStateOf(prefs.getBoolean("loud", true)); private set
     var won by mutableIntStateOf(prefs.getInt("won", 0)); private set
     var lost by mutableIntStateOf(prefs.getInt("lost", 0)); private set
@@ -147,11 +147,36 @@ internal class Game(private val context: Context) {
     }
 
     private fun finish(count: Boolean = false) {
-        val end = board.over(turn); val r = when { end != null -> if (end < 0) -turn else turn; quiet >= 40 || seen.values.any { it >= 3 } -> 0; else -> return }
+        val end = board.over(turn); val r = when { end != null -> if (end < 0) -turn else turn; quiet >= 30 || seen.values.any { it >= 3 } -> 0; else -> return }
         result = r; mood = when (r) { 1 -> Mood.LOST; -1 -> Mood.WON; else -> Mood.EVEN }
         if (!count) return
-        when (r) { 1 -> won++; -1 -> lost++; else -> even++ }
-        prefs.edit().putInt("won", won).putInt("lost", lost).putInt("even", even).apply()
+        val prevLevel = level
+        when (r) {
+            1 -> {
+                won++
+                val nextLvl = when (level) {
+                    Level.EASY -> Level.MIDDLE
+                    Level.MIDDLE -> Level.HARD
+                    Level.HARD -> Level.HARD
+                }
+                level = nextLvl
+                val ach = com.lormusic.app.Achievements.of(context)
+                ach.award(45)
+                if (prevLevel == Level.HARD) ach.award(46)
+                if (won >= 10) ach.award(47)
+            }
+            -1 -> {
+                lost++
+                val nextLvl = when (level) {
+                    Level.HARD -> Level.MIDDLE
+                    Level.MIDDLE -> Level.EASY
+                    Level.EASY -> Level.EASY
+                }
+                level = nextLvl
+            }
+            else -> even++
+        }
+        prefs.edit().putInt("won", won).putInt("lost", lost).putInt("even", even).putInt("level_v1101", level.ordinal).apply()
     }
 
     private suspend fun react(to: Mood) { if (to == Mood.CALM) { mood = Mood.CALM; return }; mood = to; bell = System.nanoTime(); delay(if (to == Mood.HAPPY) 1300 else 900); if (mood == to) mood = Mood.CALM }

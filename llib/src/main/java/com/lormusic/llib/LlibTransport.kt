@@ -11,7 +11,7 @@ import javax.net.ssl.HttpsURLConnection
  * Not exposed to fork code: forks cannot call arbitrary endpoints or change the server URL.
  */
 internal object LlibTransport {
-    internal const val VERSION = "1.0.0"
+    internal const val VERSION = "1.10.1"
     private const val ORIGIN = "https://lormusic.duckdns.org"
 
     @Volatile

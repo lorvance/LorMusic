@@ -162,6 +162,16 @@ internal fun LyricsScreen(
     val strings = LocalStrings.current
     val context = LocalContext.current
     val view = LocalView.current
+    val keepScreenOnInLyrics by remember(context) { com.lormusic.app.ui.components.lyricsKeepScreenOnPreference(context) }
+    val blurInactiveLyrics by remember(context) { com.lormusic.app.ui.components.lyricsBlurInactivePreference(context) }
+    DisposableEffect(view, keepScreenOnInLyrics) {
+        if (keepScreenOnInLyrics) {
+            view.keepScreenOn = true
+        }
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
     val lyricsHazeState = remember { HazeState() }
     val lyricsModernBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
     val lyricsGlassBackdrops = remember(lyricsModernBackdrop) {
@@ -226,7 +236,7 @@ internal fun LyricsScreen(
                                 Spacer(Modifier.height(14.dp))
                                 FilledTonalButton(onClick = onRefresh) { Icon(Icons.Filled.Refresh, contentDescription = null); Spacer(Modifier.width(6.dp)); Text(strings.retrySearch) }
                             }
-                            synced -> com.lormusic.app.ui.components.RunningLyrics(lyrics, active, { clock.now }, isPlaying, look, onSeekToLine, { touches++ }, modifier, mist = enableBlur, length = durationMs)
+                            synced -> com.lormusic.app.ui.components.RunningLyrics(lyrics, active, { clock.now }, isPlaying, look, onSeekToLine, { touches++ }, modifier, mist = enableBlur && blurInactiveLyrics, length = durationMs)
                             else -> {
                                 val plain = remember(lyrics) { lyrics.filter { !it.isInstrumental } }
                                 LazyColumn(modifier.pointerInput(Unit) { detectTapGestures { touches++ } }, contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 28.dp, bottom = 150.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

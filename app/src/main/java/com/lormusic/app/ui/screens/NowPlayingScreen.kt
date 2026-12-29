@@ -459,6 +459,67 @@ fun NowPlayingScreen(
 
                     Spacer(Modifier.height(4.dp))
 
+                    // Redesigned micro-lyrics line directly below artist (Photo 4)
+                    val activeMicroLyric = remember(lyrics, positionMs, isLoadingLyrics) {
+                        val valid = lyrics.filter { !it.isTranslation && !it.isInstrumental && it.content.isNotBlank() }
+                        if (valid.isEmpty()) {
+                            -1 to if (isLoadingLyrics) strings.searchingLyrics else strings.lyrics
+                        } else {
+                            val hasSynced = valid.any { it.timeStampMs > 0L }
+                            if (hasSynced) {
+                                val idx = valid.indexOfLast { it.timeStampMs <= positionMs + 180L }.coerceAtLeast(0)
+                                idx to valid[idx].content
+                            } else {
+                                0 to valid.first().content
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { lyricsBanner = it.boundsInRoot() }
+                            .graphicsLayer { alpha = if (lyricsWindow.visible && !lyricsFromCover) 0f else 1f }
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                openLyrics(fromCover = false)
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AnimatedContent(
+                            targetState = activeMicroLyric,
+                            transitionSpec = {
+                                val forward = targetState.first >= initialState.first
+                                if (forward) {
+                                    (slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(220))) togetherWith
+                                        (slideOutVertically(tween(220)) { -it / 2 } + fadeOut(tween(180)))
+                                } else {
+                                    (slideInVertically(tween(260)) { -it / 2 } + fadeIn(tween(220))) togetherWith
+                                        (slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180)))
+                                }
+                            },
+                            label = "microLyricsSlide",
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) { (_, lineText) ->
+                            Text(
+                                text = lineText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.94f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = strings.lyrics,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
                     if (com.lormusic.app.service.autoMixActive) {
                         Text("AutoMix", style = MaterialTheme.typography.labelSmall, color = effectiveAccentColor)
                     }
@@ -719,45 +780,10 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(4.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { lyricsBanner = it.boundsInRoot() }
-                            .graphicsLayer { alpha = if (lyricsWindow.visible && !lyricsFromCover) 0f else 1f }
-                    ) {
-                        LiveBottomLyricBanner(
-                            activeLine = activeLyricLine,
-                            isLoadingLyrics = isLoadingLyrics,
-                            isPlaying = isPlaying,
-                            accentColor = effectiveAccentColor,
-                            onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                openLyrics(fromCover = false)
-                            }
-                        )
-                    }
                 }
         }
 
-        LiquidWindow(
-            state = lyricsWindow,
-            open = showLyrics,
-            origin = lyricsOrigin,
-            onBack = { showLyrics = false },
-            originCorner = if (lyricsFromCover) 30.dp else 22.dp,
-            shrink = true,
-            cover = {
-                if (lyricsFromCover) {
-                    SongArtwork(song.coverColorSeed, Modifier.fillMaxSize(), song.albumArtUri, song.uri, cornerRadius = 0.dp, large = true)
-                } else {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)), contentAlignment = Alignment.Center) {
-                        LiveBottomLyricBanner(activeLine = activeLyricLine, isLoadingLyrics = isLoadingLyrics, isPlaying = isPlaying, accentColor = effectiveAccentColor, onClick = {})
-                    }
-                }
-            }
-        ) {
+        val lyricsContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize()) {
                 LyricsScreen(
                     speed = playbackSpeed,
@@ -800,6 +826,58 @@ fun NowPlayingScreen(
                         showLyrics = false
                     }
                 )
+            }
+        }
+
+        LiquidWindow(
+            state = lyricsWindow,
+            open = showLyrics && lyricsFromCover,
+            origin = lyricsOrigin,
+            onBack = { showLyrics = false },
+            originCorner = 30.dp,
+            shrink = true,
+            cover = {
+                SongArtwork(song.coverColorSeed, Modifier.fillMaxSize(), song.albumArtUri, song.uri, cornerRadius = 0.dp, large = true)
+            }
+        ) {
+            lyricsContent()
+        }
+
+        val bannerOpen = showLyrics && !lyricsFromCover
+        val bannerProgress = remember { Animatable(0f) }
+        var bannerPresent by remember { mutableStateOf(false) }
+        LaunchedEffect(bannerOpen) {
+            if (bannerOpen) {
+                bannerPresent = true
+                bannerProgress.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 360f, visibilityThreshold = 0.001f))
+            } else if (bannerPresent) {
+                bannerProgress.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f, visibilityThreshold = 0.002f))
+                bannerPresent = false
+            }
+        }
+        if (bannerOpen || bannerPresent) {
+            com.lormusic.app.ui.components.GestureBack(
+                enabled = bannerOpen,
+                onProgress = { p -> bannerProgress.snapTo((1f - p * 0.42f).coerceIn(0f, 1f)) },
+                onCancel = { bannerProgress.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) },
+                onBack = { showLyrics = false }
+            )
+            val p = bannerProgress.value.coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val inv = 1f - p
+                        alpha = (p * 1.35f).coerceIn(0f, 1f)
+                        val s = 0.93f + 0.07f * p
+                        scaleX = s
+                        scaleY = s
+                        translationY = inv * 58.dp.toPx()
+                        shape = RoundedCornerShape((28f * inv).dp)
+                        clip = inv > 0.01f
+                    }
+            ) {
+                lyricsContent()
             }
         }
     }

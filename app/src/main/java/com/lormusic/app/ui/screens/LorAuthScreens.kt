@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -1753,6 +1754,33 @@ fun LorProfileEditScreen(
                                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp)
                             )
                         }
+                        val pinnedAchId = user?.pinnedAchievementId ?: 0
+                        val pinnedAchTitle = if (pinnedAchId > 0) com.lormusic.app.achievementTitleForId(pinnedAchId) else null
+                        if (!pinnedAchTitle.isNullOrBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = colors.primaryContainer.copy(alpha = 0.42f),
+                                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Filled.EmojiEvents, null, tint = colors.primary, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = pinnedAchTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(Modifier.height(14.dp))
                         Text(
@@ -2600,6 +2628,32 @@ fun LorPublicProfileScreen(
                                     onPlayClick = { onPlayFavTrack(fav) },
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
+                            }
+                            val pubPinnedTitle = if (u.pinnedAchievementId > 0) com.lormusic.app.achievementTitleForId(u.pinnedAchievementId) else null
+                            if (!pubPinnedTitle.isNullOrBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.primaryContainer.copy(alpha = 0.42f),
+                                    border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Filled.EmojiEvents, null, tint = colors.primary, modifier = Modifier.size(15.dp))
+                                        Text(
+                                            text = pubPinnedTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

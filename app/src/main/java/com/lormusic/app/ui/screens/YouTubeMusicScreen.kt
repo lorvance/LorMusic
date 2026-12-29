@@ -38,8 +38,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
@@ -60,10 +65,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -1826,6 +1835,10 @@ private fun YtLibrariesTab(
     var newPlaylistName by remember { mutableStateOf("") }
     val strings = LocalStrings.current
     var selectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var lastSelectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    if (selectedPlaylist != null) lastSelectedPlaylist = selectedPlaylist
+    var tappedCardBounds by remember { mutableStateOf<Rect?>(null) }
+    val plWindow = rememberLiquidWindowState(selectedPlaylist != null)
     val statusBarTop = if(LocalManagedServiceHeader.current) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bubbleModifier: @Composable (CornerBasedShape) -> Modifier = { shape ->
         Modifier.liquidGlassBubble(
@@ -1848,140 +1861,140 @@ private fun YtLibrariesTab(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .beneath(plWindow)
                 .background(MaterialTheme.colorScheme.background)
                 .hazeSource(state = hazeState)
                 .appBackdropSource()
         ) {
-            val activePl = selectedPlaylist
-            if (activePl != null) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = statusBarTop + 76.dp,
-                        bottom = LocalBottomControlsHeight.current + 16.dp,
-                        start = 16.dp,
-                        end = 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item(key = "pl_info") {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = statusBarTop + 76.dp,
+                    bottom = LocalBottomControlsHeight.current + 16.dp,
+                    start = 16.dp,
+                    end = 16.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(span = { GridItemSpan(2) }, key = "playlists_grid_header") {
+                    Text(
+                        text = strings.myPlaylistsCount.format(playlists.size),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                    )
+                }
+
+                gridItems(playlists, key = { "yt_pl_${it.id}" }) { pl ->
+                    val firstSong = pl.songs.firstOrNull()
+                    var coverBounds by remember(pl.id) { mutableStateOf<Rect?>(null) }
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable {
+                                tappedCardBounds = coverBounds
+                                selectedPlaylist = pl
+                            }
+                            .padding(bottom = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .onGloballyPositioned { coverBounds = it.boundsInRoot() }
+                        ) {
+                            SongArtwork(
+                                seed = pl.coverColorSeed,
+                                albumArtUri = firstSong?.albumArtUri,
+                                songUri = firstSong?.uri,
+                                cornerRadius = 24.dp,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (pl.isSystem) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(10.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .then(contentBubbleModifier(RoundedCornerShape(14.dp)))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Favorite,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = strings.autoPlaylistBadge,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            if (pl.songs.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp)
+                                        .size(42.dp)
+                                        .then(contentBubbleModifier(CircleShape))
+                                        .clickable {
+                                            onPlayQueue(pl.songs, 0, false, PlaybackContext(PlaybackContextType.PLAYLIST, pl.name))
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = strings.playAction,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = strings.tracksCountFormat.format(activePl.songs.size),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                            text = pl.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
-                    }
-                    itemsIndexed(activePl.songs) { idx, s ->
-                        YtSongRowWithDownload(
-                            song = s,
-                            isCurrentSong = currentSong?.id == s.id,
-                            isPlaying = isPlaying,
-                            isFavorite = favoriteIds.contains(s.id),
-                            isDownloading = downloadingSongIds.contains(s.id),
-                            onClick = { onPlayQueue(activePl.songs, idx, false, PlaybackContext(PlaybackContextType.PLAYLIST, activePl.name)) },
-                            onToggleFavorite = { onToggleFavorite(s) },
-                            onDownload = { onDownloadSong(s) },
-                            onMoreClick = { onSongMoreClick(s) }
+                        Text(
+                            text = strings.tracksCountFormat.format(pl.songs.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = statusBarTop + 76.dp,
-                        bottom = LocalBottomControlsHeight.current + 16.dp,
-                        start = 16.dp,
-                        end = 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    item(key = "playlists_grid_header") {
+
+                if (favoriteSongs.isNotEmpty() || savedYtSongs.isNotEmpty()) {
+                    item(span = { GridItemSpan(2) }, key = "fav_tracks_header") {
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = strings.myPlaylistsCount.format(playlists.size),
+                            text = strings.favoritesAndSynced,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
                         )
                     }
-
-                    items(playlists, key = { "yt_pl_${it.id}" }) { pl ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
-                                .then(contentBubbleModifier(RoundedCornerShape(22.dp)))
-                                .clickable { selectedPlaylist = pl }
-                                .padding(14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                    modifier = Modifier.size(52.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (pl.isSystem) Icons.Filled.Favorite else Icons.AutoMirrored.Filled.QueueMusic,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = pl.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = strings.tracksCountFormat.format(pl.songs.size),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                                    )
-                                }
-                                if (pl.songs.isNotEmpty()) {
-                                    FilledTonalIconButton(
-                                        onClick = { onPlayQueue(pl.songs, 0, false, PlaybackContext(PlaybackContextType.PLAYLIST, pl.name)) },
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Icon(Icons.Filled.PlayArrow, contentDescription = strings.playAction)
-                                    }
-                                }
-                                if (!pl.isSystem) {
-                                    IconButton(
-                                        onClick = { onDeletePlaylist(pl.id) },
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.DeleteOutline,
-                                            contentDescription = strings.deletePlaylist
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (favoriteSongs.isNotEmpty() || savedYtSongs.isNotEmpty()) {
-                        item(key = "fav_tracks_header") {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = strings.favoritesAndSynced,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
-                            )
-                        }
-                        val combinedFavs = (favoriteSongs + savedYtSongs).distinctBy { it.id }
-                        itemsIndexed(combinedFavs, key = { idx, s -> "yt_lib_song_${s.id}_$idx" }) { idx, song ->
+                    val combinedFavs = (favoriteSongs + savedYtSongs).distinctBy { it.id }
+                    combinedFavs.forEachIndexed { idx, song ->
+                        item(span = { GridItemSpan(2) }, key = "yt_lib_song_${song.id}_$idx") {
                             YtSongRowWithDownload(
                                 song = song,
                                 isCurrentSong = currentSong?.id == song.id,
@@ -1999,6 +2012,150 @@ private fun YtLibrariesTab(
             }
         }
 
+        LiquidWindow(
+            state = plWindow,
+            open = selectedPlaylist != null,
+            origin = tappedCardBounds,
+            onBack = { selectedPlaylist = null },
+            originCorner = 24.dp,
+            cover = {
+                val covPl = selectedPlaylist ?: lastSelectedPlaylist
+                val first = covPl?.songs?.firstOrNull()
+                SongArtwork(
+                    seed = covPl?.coverColorSeed ?: 0,
+                    albumArtUri = first?.albumArtUri,
+                    songUri = first?.uri,
+                    cornerRadius = 24.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        ) {
+            val activePl = selectedPlaylist ?: lastSelectedPlaylist ?: return@LiquidWindow
+            val detailHaze = remember { HazeState() }
+            val detailListState = rememberLazyListState()
+            val headerTitleAlpha by remember { derivedStateOf { com.lormusic.app.ui.components.albumTitleShown(detailListState) } }
+            val mixed = remember(activePl.songs) { activePl.songs.map { it.artist }.distinct().size > 1 }
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = detailListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .hazeSource(detailHaze)
+                        .hazeSource(hazeState)
+                        .then(if (plWindow.settled) Modifier.appBackdropSource() else Modifier),
+                    contentPadding = PaddingValues(bottom = LocalBottomControlsHeight.current + 20.dp)
+                ) {
+                    item(key = "album_hero") {
+                        com.lormusic.app.ui.components.AlbumHero(
+                            playlist = activePl,
+                            list = detailListState,
+                            shuffleOn = shuffleOn,
+                            moving = plWindow.settled && activePl.songs.isNotEmpty(),
+                            buttonGlass = contentBubbleModifier,
+                            onPlay = {
+                                if (activePl.songs.isNotEmpty()) {
+                                    onPlayQueue(activePl.songs, 0, false, PlaybackContext(PlaybackContextType.PLAYLIST, activePl.name))
+                                }
+                            },
+                            onShuffle = {
+                                if (activePl.songs.isNotEmpty()) {
+                                    onPlayQueue(activePl.songs, 0, true, PlaybackContext(PlaybackContextType.PLAYLIST, activePl.name))
+                                }
+                            }
+                        )
+                    }
+                    itemsIndexed(activePl.songs, key = { idx, s -> "${s.id}_$idx" }) { idx, s ->
+                        val isFav = favoriteIds.contains(s.id)
+                        com.lormusic.app.ui.components.AlbumTrackRow(
+                            number = idx + 1,
+                            song = s,
+                            showArtist = mixed,
+                            current = currentSong?.id == s.id,
+                            playing = isPlaying,
+                            actions = listOf(
+                                com.lormusic.app.ui.components.AlbumAction(
+                                    if (isFav) strings.removeFromFavorites else strings.addToFavorites,
+                                    if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
+                                ) { onToggleFavorite(s) },
+                                com.lormusic.app.ui.components.AlbumAction(
+                                    betaText("Скачать", "Download", "Завантажити", "Herunterladen", "Pobierz"),
+                                    Icons.Filled.Download
+                                ) { onDownloadSong(s) },
+                                com.lormusic.app.ui.components.AlbumAction(
+                                    betaText("Ещё...", "More...", "Ще...", "Mehr...", "Więcej..."),
+                                    Icons.Filled.MoreHoriz
+                                ) { onSongMoreClick(s) }
+                            ),
+                            onClick = { onPlayQueue(activePl.songs, idx, false, PlaybackContext(PlaybackContextType.PLAYLIST, activePl.name)) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .serviceStatusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .liquidGlassBubble(CircleShape, detailHaze, enableBlur, useLiquidGlass)
+                            .clip(CircleShape)
+                            .clickable { selectedPlaylist = null },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IosBackChevron(color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 10.dp)
+                            .graphicsLayer { alpha = headerTitleAlpha }
+                            .height(46.dp)
+                            .liquidGlassBubble(RoundedCornerShape(23.dp), detailHaze, enableBlur, useLiquidGlass)
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = activePl.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (!activePl.isSystem) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .liquidGlassBubble(CircleShape, detailHaze, enableBlur, useLiquidGlass)
+                                .clip(CircleShape)
+                                .clickable {
+                                    onDeletePlaylist(activePl.id)
+                                    selectedPlaylist = null
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = strings.deletePlaylist,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.size(46.dp))
+                    }
+                }
+            }
+        }
+
+        if (selectedPlaylist == null) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -2159,6 +2316,7 @@ private fun YtLibrariesTab(
                     }
                 }
             }
+        }
         }
     }
 

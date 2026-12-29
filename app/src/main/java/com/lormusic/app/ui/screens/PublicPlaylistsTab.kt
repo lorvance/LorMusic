@@ -17,10 +17,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.lormusic.app.model.LocalStrings
+import com.lormusic.app.model.Playlist
 import com.lormusic.app.ui.components.LiquidWindow
 import com.lormusic.app.ui.components.beneath
 import com.lormusic.app.ui.components.rememberLiquidWindowState
@@ -316,23 +321,23 @@ fun YtPublicPlaylistsTab(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(playlists, key = { it.id }) { pl ->
-                        var itemBounds by remember(pl.id) { mutableStateOf<Rect?>(null) }
+                        var coverBounds by remember(pl.id) { mutableStateOf<Rect?>(null) }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onGloballyPositioned { itemBounds = it.boundsInRoot() }
-                                .clip(RoundedCornerShape(22.dp))
                                 .clickable {
-                                    tappedCardBounds = itemBounds
+                                    tappedCardBounds = coverBounds
                                     selectedPlaylist = pl
-                                },
+                                }
+                                .padding(bottom = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .onGloballyPositioned { coverBounds = it.boundsInRoot() }
+                                    .clip(RoundedCornerShape(24.dp))
                                     .background(colors.surfaceContainerHigh)
                             ) {
                                 if (pl.coverUrl.isNotBlank()) {
@@ -370,11 +375,11 @@ fun YtPublicPlaylistsTab(
                             }
                             Column(
                                 modifier = Modifier.padding(horizontal = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
                                     text = pl.name,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -389,16 +394,19 @@ fun YtPublicPlaylistsTab(
                                         name = pl.authorNickname,
                                         colorStart = pl.authorNickColorStart,
                                         colorEnd = pl.authorNickColorEnd,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     if (pl.authorBadges.isNotEmpty()) {
-                                        LorUserBadgesRow(badges = pl.authorBadges, compact = true, centered = false, emblemSize = 12.dp)
+                                        LorUserBadgesRow(badges = pl.authorBadges, compact = true, centered = false, emblemSize = 13.dp)
                                     }
                                 }
                                 Text(
                                     text = "${pl.trackCount} ${betaText("треков", "tracks", "треків", "Titel", "utworów")}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = colors.onSurfaceVariant
                                 )
                             }
@@ -469,133 +477,220 @@ fun YtPublicPlaylistsTab(
             state = plWindow,
             open = selectedPlaylist != null,
             origin = tappedCardBounds,
-            onBack = { selectedPlaylist = null }
+            onBack = { selectedPlaylist = null },
+            originCorner = 24.dp,
+            cover = {
+                val cov = (selectedPlaylist ?: lastSelectedPlaylist)?.coverUrl.orEmpty()
+                val firstSong = (selectedPlaylist ?: lastSelectedPlaylist)?.tracks?.firstOrNull()
+                if (cov.isNotBlank()) {
+                    RemoteUrlImage(
+                        url = cov,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))
+                    )
+                } else {
+                    SongArtwork(
+                        seed = (selectedPlaylist ?: lastSelectedPlaylist)?.id?.hashCode() ?: 0,
+                        albumArtUri = firstSong?.albumArtUri,
+                        songUri = firstSong?.uri,
+                        cornerRadius = 24.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         ) {
             val active = selectedPlaylist ?: lastSelectedPlaylist ?: return@LiquidWindow
             val isOwner = LorAccountManager.currentUser?.id == active.ownerId
-            Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+            val strings = LocalStrings.current
+            val detailHaze = remember { HazeState() }
+            val detailListState = rememberLazyListState()
+            val headerTitleAlpha by remember { derivedStateOf { com.lormusic.app.ui.components.albumTitleShown(detailListState) } }
+            val contentBubbleModifier: @Composable (CornerBasedShape) -> Modifier = { shape ->
+                Modifier.liquidGlassBubble(shape, null, enableBlur, false)
+            }
+            val asPlaylist = remember(active) {
+                Playlist(
+                    id = active.id,
+                    name = active.name,
+                    songs = active.tracks,
+                    coverColorSeed = active.id.hashCode(),
+                    isSystem = false
+                )
+            }
+            val mixed = remember(active.tracks) { active.tracks.map { it.artist }.distinct().size > 1 }
+
+            Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = statusBarTop + 76.dp,
-                        bottom = LocalBottomControlsHeight.current + 20.dp,
-                        start = 16.dp,
-                        end = 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    state = detailListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.background)
+                        .hazeSource(detailHaze)
+                        .hazeSource(hazeState)
+                        .then(if (plWindow.settled) Modifier.appBackdropSource() else Modifier),
+                    contentPadding = PaddingValues(bottom = LocalBottomControlsHeight.current + 20.dp)
                 ) {
-                    item(key = "pub_pl_meta") {
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = colors.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
+                    item(key = "album_hero") {
+                        com.lormusic.app.ui.components.AlbumHero(
+                            playlist = asPlaylist,
+                            list = detailListState,
+                            shuffleOn = false,
+                            moving = plWindow.settled && active.tracks.isNotEmpty(),
+                            buttonGlass = contentBubbleModifier,
+                            onPlay = {
+                                if (active.tracks.isNotEmpty()) {
+                                    onPlayQueue(active.tracks, 0, false, PlaybackContext(PlaybackContextType.PLAYLIST, active.name))
+                                }
+                            },
+                            onShuffle = {
+                                if (active.tracks.isNotEmpty()) {
+                                    onPlayQueue(active.tracks, 0, true, PlaybackContext(PlaybackContextType.PLAYLIST, active.name))
+                                }
+                            }
+                        )
+                    }
+
+                    item(key = "pub_pl_author") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.clickable { onOpenUserProfile(active.ownerId) }
-                                ) {
-                                    if (active.authorAvatarUrl.isNotBlank()) {
-                                        RemoteUrlImage(
-                                            url = active.authorAvatarUrl,
-                                            contentDescription = active.authorNickname,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(32.dp).clip(CircleShape)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onOpenUserProfile(active.ownerId) }
+                                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                            ) {
+                                if (active.authorAvatarUrl.isNotBlank()) {
+                                    RemoteUrlImage(
+                                        url = active.authorAvatarUrl,
+                                        contentDescription = active.authorNickname,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(30.dp).clip(CircleShape)
+                                    )
+                                } else {
+                                    IdenticonAvatar(identiconId = active.authorIdenticonId, size = 30.dp)
+                                }
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        ColoredNicknameText(
+                                            name = active.authorNickname,
+                                            colorStart = active.authorNickColorStart,
+                                            colorEnd = active.authorNickColorEnd,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
                                         )
-                                    } else {
-                                        IdenticonAvatar(identiconId = active.authorIdenticonId, size = 32.dp)
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            ColoredNicknameText(
-                                                name = active.authorNickname,
-                                                colorStart = active.authorNickColorStart,
-                                                colorEnd = active.authorNickColorEnd,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            if (active.authorBadges.isNotEmpty()) {
-                                                LorUserBadgesRow(badges = active.authorBadges, compact = true, centered = false, emblemSize = 14.dp)
-                                            }
-                                        }
-                                        if (active.authorUsername.isNotBlank()) {
-                                            Text("@${active.authorUsername}", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                                        if (active.authorBadges.isNotEmpty()) {
+                                            LorUserBadgesRow(badges = active.authorBadges, compact = true, centered = false, emblemSize = 14.dp)
                                         }
                                     }
-                                    Text("${active.tracks.size} ${betaText("треков", "tracks", "треків", "Titel", "utworów")}", fontSize = 12.sp, color = colors.onSurfaceVariant)
-                                }
-                                if (active.description.isNotBlank()) {
-                                    Text(active.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (active.tracks.isNotEmpty()) {
-                                        Button(
-                                            onClick = { onPlayQueue(active.tracks, 0, false, PlaybackContext(PlaybackContextType.PLAYLIST, active.name)) },
-                                            shape = RoundedCornerShape(14.dp)
-                                        ) {
-                                            Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(betaText("Слушать", "Play", "Слухати", "Abspielen", "Odtwórz"))
-                                        }
-                                    }
-                                    if (isOwner) {
-                                        OutlinedButton(
-                                            onClick = { showAddTrackDialog = true },
-                                            shape = RoundedCornerShape(14.dp)
-                                        ) {
-                                            Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(betaText("Добавить трек", "Add track", "Додати трек", "Titel hinzufügen", "Dodaj utwór"))
-                                        }
+                                    if (active.authorUsername.isNotBlank()) {
+                                        Text("@${active.authorUsername}", fontSize = 11.sp, color = colors.onSurfaceVariant)
                                     }
                                 }
+                            }
+                            if (active.description.isNotBlank()) {
+                                Text(
+                                    text = active.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
                             }
                         }
                     }
 
                     if (active.tracks.isEmpty()) {
                         item(key = "pub_pl_empty") {
-                            Text(
-                                text = betaText("В этом плейлисте пока нет треков", "No tracks in this playlist yet", "У цьому плейлисті поки немає треків", "Noch keine Titel in dieser Playlist", "Brak utworów w tej playliście"),
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    } else {
-                        itemsIndexed(active.tracks, key = { idx, s -> "${s.id}_$idx" }) { idx, s ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    YtSongRowWithDownload(
-                                        song = s,
-                                        isCurrentSong = currentSong?.id == s.id,
-                                        isPlaying = isPlaying,
-                                        isFavorite = favoriteIds.contains(s.id),
-                                        isDownloading = downloadingSongIds.contains(s.id),
-                                        onClick = { onPlayQueue(active.tracks, idx, false, PlaybackContext(PlaybackContextType.PLAYLIST, active.name)) },
-                                        onToggleFavorite = { onToggleFavorite(s) },
-                                        onDownload = { onDownloadSong(s) },
-                                        onMoreClick = { onSongMoreClick(s) }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 36.dp, horizontal = 20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(
+                                        text = betaText("В этом плейлисте пока нет треков", "No tracks in this playlist yet", "У цьому плейлисті поки немає треків", "Noch keine Titel in dieser Playlist", "Brak utworów w tej playliście"),
+                                        color = colors.onSurfaceVariant
                                     )
-                                }
-                                if (isOwner) {
-                                    IconButton(onClick = {
-                                        scope.launch {
-                                            LorAccountManager.removeTrackFromPublicPlaylist(active.id, s.id).onSuccess { updated ->
-                                                selectedPlaylist = updated
-                                                playlists = playlists.map { if (it.id == updated.id) updated else it }
+                                    if (isOwner) {
+                                        Box(
+                                            modifier = Modifier
+                                                .height(44.dp)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .then(contentBubbleModifier(RoundedCornerShape(22.dp)))
+                                                .clickable { showAddTrackDialog = true }
+                                                .padding(horizontal = 16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Filled.Add, contentDescription = null, tint = colors.primary)
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(betaText("Добавить трек", "Add track", "Додати трек", "Titel hinzufügen", "Dodaj utwór"), fontWeight = FontWeight.Bold)
                                             }
                                         }
-                                    }) {
-                                        Icon(Icons.Filled.RemoveCircleOutline, null, tint = colors.error.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
                                     }
                                 }
                             }
                         }
+                    } else {
+                        itemsIndexed(active.tracks, key = { idx, s -> "${s.id}_$idx" }) { idx, s ->
+                            val isFav = favoriteIds.contains(s.id)
+                            com.lormusic.app.ui.components.AlbumTrackRow(
+                                number = idx + 1,
+                                song = s,
+                                showArtist = mixed,
+                                current = currentSong?.id == s.id,
+                                playing = isPlaying,
+                                actions = buildList {
+                                    add(
+                                        com.lormusic.app.ui.components.AlbumAction(
+                                            if (isFav) strings.removeFromFavorites else strings.addToFavorites,
+                                            if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
+                                        ) { onToggleFavorite(s) }
+                                    )
+                                    add(
+                                        com.lormusic.app.ui.components.AlbumAction(
+                                            betaText("Скачать", "Download", "Завантажити", "Herunterladen", "Pobierz"),
+                                            Icons.Filled.Download
+                                        ) { onDownloadSong(s) }
+                                    )
+                                    add(
+                                        com.lormusic.app.ui.components.AlbumAction(
+                                            betaText("Ещё...", "More...", "Ще...", "Mehr...", "Więcej..."),
+                                            Icons.Filled.MoreHoriz
+                                        ) { onSongMoreClick(s) }
+                                    )
+                                    if (isOwner) {
+                                        add(
+                                            com.lormusic.app.ui.components.AlbumAction(
+                                                strings.removeFromPlaylist,
+                                                Icons.Filled.RemoveCircleOutline
+                                            ) {
+                                                scope.launch {
+                                                    LorAccountManager.removeTrackFromPublicPlaylist(active.id, s.id).onSuccess { updated ->
+                                                        selectedPlaylist = updated
+                                                        playlists = playlists.map { if (it.id == updated.id) updated else it }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    onPlayQueue(active.tracks, idx, false, PlaybackContext(PlaybackContextType.PLAYLIST, active.name))
+                                }
+                            )
+                        }
                     }
                 }
 
-                // Detail floating header
+                // Detail floating header matching local PlaylistDetailContent
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -608,7 +703,7 @@ fun YtPublicPlaylistsTab(
                     Box(
                         modifier = Modifier
                             .size(46.dp)
-                            .liquidGlassBubble(CircleShape, hazeState, enableBlur, useLiquidGlass)
+                            .liquidGlassBubble(CircleShape, detailHaze, enableBlur, useLiquidGlass)
                             .clip(CircleShape)
                             .clickable { selectedPlaylist = null },
                         contentAlignment = Alignment.Center
@@ -617,8 +712,11 @@ fun YtPublicPlaylistsTab(
                     }
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 10.dp)
+                            .graphicsLayer { alpha = headerTitleAlpha }
                             .height(46.dp)
-                            .liquidGlassBubble(RoundedCornerShape(23.dp), hazeState, enableBlur, useLiquidGlass)
+                            .liquidGlassBubble(RoundedCornerShape(23.dp), detailHaze, enableBlur, useLiquidGlass)
                             .padding(horizontal = 18.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -632,12 +730,21 @@ fun YtPublicPlaylistsTab(
                         )
                     }
                     if (isOwner) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(46.dp)
-                                .liquidGlassBubble(CircleShape, hazeState, enableBlur, useLiquidGlass)
-                                .clip(CircleShape)
-                                .clickable {
+                                .height(46.dp)
+                                .liquidGlassBubble(RoundedCornerShape(23.dp), detailHaze, enableBlur, useLiquidGlass)
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { showAddTrackDialog = true },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, tint = colors.onSurface)
+                            }
+                            IconButton(
+                                onClick = {
                                     scope.launch {
                                         if (LorAccountManager.deletePublicPlaylist(active.id)) {
                                             playlists = playlists.filterNot { it.id == active.id }
@@ -645,9 +752,10 @@ fun YtPublicPlaylistsTab(
                                         }
                                     }
                                 },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = colors.error)
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = colors.error)
+                            }
                         }
                     } else {
                         Spacer(Modifier.size(46.dp))

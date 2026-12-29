@@ -27,6 +27,8 @@ data class LlibUser(
     val profileBgStart: String = "",
     val profileBgEnd: String = "",
     val limitResets: Int = 0,
+    val checkersWins: Int = 0,
+    val pinnedAchievementId: Int = 0,
     val favoriteTrack: LlibFavTrack? = null
 )
 
@@ -78,7 +80,11 @@ data class LlibComment(
     val username: String,
     val badges: List<String>,
     val text: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val replyToId: String = "",
+    val replyToAuthor: String = "",
+    val replyToText: String = "",
+    val imageUrl: String = ""
 )
 
 data class LlibEmojiPack(

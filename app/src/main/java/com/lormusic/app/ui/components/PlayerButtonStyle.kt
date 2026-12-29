@@ -24,18 +24,34 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+enum class PlayPauseStyle(val id: String) {
+    WAVY("wavy"),
+    CLASSIC("classic"),
+    IOS("ios");
+
+    companion object {
+        fun fromId(id: String?): PlayPauseStyle = entries.firstOrNull { it.id == id } ?: IOS
+    }
+}
+
 object PlayerButtonStyleStore {
     private const val PREFS = "player_button_style_v1"
     private const val KEY_IOS = "use_ios_buttons"
+    private const val KEY_PLAY_STYLE = "play_pause_style_v1101"
     private var loaded = false
 
     var useIosButtons by mutableStateOf(true)
         private set
 
+    var playPauseStyle by mutableStateOf(PlayPauseStyle.IOS)
+        private set
+
     fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
-        useIosButtons = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_IOS, true)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        useIosButtons = p.getBoolean(KEY_IOS, true)
+        playPauseStyle = PlayPauseStyle.fromId(p.getString(KEY_PLAY_STYLE, PlayPauseStyle.IOS.id))
     }
 
     fun setUseIosButtons(context: Context, ios: Boolean) {
@@ -44,6 +60,15 @@ object PlayerButtonStyleStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_IOS, ios)
+            .apply()
+    }
+
+    fun setPlayPauseStyle(context: Context, style: PlayPauseStyle) {
+        loaded = true
+        playPauseStyle = style
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PLAY_STYLE, style.id)
             .apply()
     }
 }
@@ -196,6 +221,70 @@ fun PlayerButtonStylePreviewCard(
                     } else {
                         Icon(Icons.Filled.SkipNext, null, tint = colors.onSurface, modifier = Modifier.size(24.dp))
                     }
+                }
+            }
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                modifier = Modifier.padding(start = 12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun PlayPauseStylePreviewCard(
+    label: String,
+    style: PlayPauseStyle,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) colors.primary else colors.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WavyPlayPauseButton(
+                        isPlaying = false,
+                        onClick = onClick,
+                        size = 40.dp,
+                        containerColor = colors.onSurface,
+                        contentColor = colors.surface,
+                        styleOverride = style
+                    )
+                    WavyPlayPauseButton(
+                        isPlaying = true,
+                        onClick = onClick,
+                        size = 40.dp,
+                        containerColor = colors.onSurface,
+                        contentColor = colors.surface,
+                        styleOverride = style
+                    )
                 }
             }
             RadioButton(

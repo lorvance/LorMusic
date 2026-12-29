@@ -1228,6 +1228,105 @@ internal fun ProfileScreen(
                             SettingsDivider()
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                headlineContent = { Text(beta190Text("Стиль кнопки воспроизведения", "Play / Pause button style", "Стиль кнопки відтворення", "Wiedergabetasten-Stil", "Styl przycisku odtwarzania")) },
+                                supportingContent = { Text(beta190Text("Выберите дизайн центральной кнопки воспроизведения", "Choose the central playback button design", "Виберіть дизайн центральної кнопки відтворення", "Wähle das Design der Wiedergabetaste", "Wybierz wygląd głównego przycisku odtwarzania")) },
+                                leadingContent = { Icon(Icons.Filled.PlayCircleOutline, null) }
+                            )
+                            val curPlayStyle = com.lormusic.app.ui.components.PlayerButtonStyleStore.playPauseStyle
+                            com.lormusic.app.ui.components.PlayPauseStylePreviewCard(
+                                label = beta190Text("Волнистый", "Wavy", "Хвилястий", "Wellig", "Falisty"),
+                                style = com.lormusic.app.ui.components.PlayPauseStyle.WAVY,
+                                selected = curPlayStyle == com.lormusic.app.ui.components.PlayPauseStyle.WAVY,
+                                onClick = { com.lormusic.app.ui.components.PlayerButtonStyleStore.setPlayPauseStyle(context, com.lormusic.app.ui.components.PlayPauseStyle.WAVY) }
+                            )
+                            com.lormusic.app.ui.components.PlayPauseStylePreviewCard(
+                                label = beta190Text("Классический", "Classic", "Класичний", "Klassisch", "Klasyczny"),
+                                style = com.lormusic.app.ui.components.PlayPauseStyle.CLASSIC,
+                                selected = curPlayStyle == com.lormusic.app.ui.components.PlayPauseStyle.CLASSIC,
+                                onClick = { com.lormusic.app.ui.components.PlayerButtonStyleStore.setPlayPauseStyle(context, com.lormusic.app.ui.components.PlayPauseStyle.CLASSIC) }
+                            )
+                            com.lormusic.app.ui.components.PlayPauseStylePreviewCard(
+                                label = "iOS",
+                                style = com.lormusic.app.ui.components.PlayPauseStyle.IOS,
+                                selected = curPlayStyle == com.lormusic.app.ui.components.PlayPauseStyle.IOS,
+                                onClick = { com.lormusic.app.ui.components.PlayerButtonStyleStore.setPlayPauseStyle(context, com.lormusic.app.ui.components.PlayPauseStyle.IOS) }
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            SettingsDivider()
+                            val keepScreenOnLyrics = remember(context) { com.lormusic.app.ui.components.lyricsKeepScreenOnPreference(context) }
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                headlineContent = {
+                                    Text(
+                                        when (appLanguage.contentLanguageCode) {
+                                            "ru" -> "Не гасить экран в тексте"
+                                            "kk" -> "Мәтінде экранды өшірмеу"
+                                            "uk" -> "Не гасити екран у тексті"
+                                            "de" -> "Bildschirm bei Songtext anlassen"
+                                            "pl" -> "Nie wygaszaj ekranu w tekście"
+                                            else -> "Keep screen on in lyrics"
+                                        }
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        when (appLanguage.contentLanguageCode) {
+                                            "ru" -> "Экран остаётся включённым, пока открыт текст песни"
+                                            "kk" -> "Ән мәтіні ашық тұрғанда экран қосулы қалады"
+                                            "uk" -> "Екран залишається увімкненим, поки відкритий текст пісні"
+                                            "de" -> "Der Bildschirm bleibt an, solange der Vollbild-Songtext geöffnet ist"
+                                            "pl" -> "Ekran pozostaje włączony, gdy otwarty jest pełnoekranowy tekst"
+                                            else -> "Keep the display awake while fullscreen lyrics are open"
+                                        }
+                                    )
+                                },
+                                leadingContent = { Icon(Icons.Filled.BrightnessHigh, contentDescription = null) },
+                                trailingContent = {
+                                    Switch(
+                                        checked = keepScreenOnLyrics.value,
+                                        onCheckedChange = { com.lormusic.app.ui.components.setLyricsKeepScreenOn(context, it) }
+                                    )
+                                }
+                            )
+                            SettingsDivider()
+                            val blurInactiveLyrics = remember(context) { com.lormusic.app.ui.components.lyricsBlurInactivePreference(context) }
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                headlineContent = {
+                                    Text(
+                                        when (appLanguage.contentLanguageCode) {
+                                            "ru" -> "Размытие неактивных строк"
+                                            "kk" -> "Белсенді емес жолдарды бұлдырату"
+                                            "uk" -> "Розмиття неактивних рядків"
+                                            "de" -> "Inaktive Textzeilen weichzeichnen"
+                                            "pl" -> "Rozmycie nieaktywnych wersów"
+                                            else -> "Blur inactive lyrics lines"
+                                        }
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        when (appLanguage.contentLanguageCode) {
+                                            "ru" -> "Размывать неактивные строки в полноэкранном тексте"
+                                            "kk" -> "Толық экранды мәтінде белсенді емес жолдарды бұлдырату"
+                                            "uk" -> "Розмивати неактивні рядки в повноекранному тексті"
+                                            "de" -> "Nicht aktive Zeilen im Vollbild-Songtext weichzeichnen"
+                                            "pl" -> "Rozmywaj nieaktywne wersy w pełnoekranowym tekście"
+                                            else -> "Blur non-active lines in fullscreen synced lyrics"
+                                        }
+                                    )
+                                },
+                                leadingContent = { Icon(Icons.Filled.BlurOn, contentDescription = null) },
+                                trailingContent = {
+                                    Switch(
+                                        checked = blurInactiveLyrics.value,
+                                        onCheckedChange = { com.lormusic.app.ui.components.setLyricsBlurInactive(context, it) }
+                                    )
+                                }
+                            )
+                            SettingsDivider()
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                                 headlineContent = { Text(strings.sleepTimerTitle) },
                                 supportingContent = {
                                     val status = sleepTimerRemainingSec?.let {
@@ -2052,7 +2151,6 @@ internal fun ProfileScreen(
                                                         },
                                                         fontWeight = FontWeight.SemiBold
                                                     )
-                                                    com.lormusic.app.ui.components.NewBadge()
                                                 }
                                             },
                                             supportingContent = {
