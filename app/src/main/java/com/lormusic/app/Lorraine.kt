@@ -254,11 +254,17 @@ private suspend fun askLorraine(
             connection.readTimeout = 90000
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("X-App-Version", BuildConfig.VERSION_NAME)
             if (useOwnKey) {
                 connection.setRequestProperty("Authorization", "Bearer ${LorraineStore.apiKey}")
                 if (provider == LorraineApiProvider.OPENROUTER) {
                     connection.setRequestProperty("HTTP-Referer", "https://github.com/lorvance/LorMusic")
                     connection.setRequestProperty("X-Title", "LorMusic Lorraine")
+                }
+            } else {
+                val accTok = com.lormusic.app.data.LorAccountManager.token.orEmpty()
+                if (accTok.isNotBlank()) {
+                    connection.setRequestProperty("Authorization", "Bearer $accTok")
                 }
             }
             connection.doOutput = true
@@ -1556,7 +1562,7 @@ internal fun LorraineScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = reasoningLevel.labelRu,
+                                        text = reasoningLevel.label(language),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colors.onBackground
@@ -1656,7 +1662,14 @@ internal fun LorraineScreen(
                                     .padding(vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = "Уровень рассуждений",
+                                    text = when (language.lowercase()) {
+                                        "en" -> "Reasoning level"
+                                        "uk" -> "Рівень міркувань"
+                                        "de" -> "Denktiefe"
+                                        "pl" -> "Poziom rozumowania"
+                                        "kk" -> "Ойлау деңгейі"
+                                        else -> "Уровень рассуждений"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.onSurfaceVariant,
@@ -1677,13 +1690,13 @@ internal fun LorraineScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = level.labelRu,
+                                                text = level.label(language),
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (selected) colors.primary else colors.onSurface
                                             )
                                             Text(
-                                                text = level.descRu,
+                                                text = level.desc(language),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.onSurfaceVariant
                                             )
@@ -1873,6 +1886,12 @@ internal fun LorraineScreen(
                                         .bubble(CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    var liquidAttachOpen by remember { mutableStateOf(false) }
+                                    val plusAngle by animateFloatAsState(
+                                        targetValue = if (fileMenu || liquidAttachOpen) 45f else 0f,
+                                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                                        label = "lorrainePlusRot"
+                                    )
                                     if (useGlass && !busy && !LocalPureMaterialYou.current) {
                                         io.github.ntvien.liquidglass.component.LiquidMenuButton(
                                             items = listOf(
@@ -1881,11 +1900,12 @@ internal fun LorraineScreen(
                                             ),
                                             contentDescription = fileLabel,
                                             modifier = Modifier.size(50.dp),
-                                            drawTriggerGlass = false
-                                        ) { Icon(Icons.Filled.Add, null, tint = colors.onSurface) }
+                                            drawTriggerGlass = false,
+                                            onOpenChange = { liquidAttachOpen = it }
+                                        ) { Icon(Icons.Filled.Add, null, tint = colors.onSurface, modifier = Modifier.graphicsLayer { rotationZ = plusAngle }) }
                                     } else {
-                                        IconButton({ fileMenu = true }, enabled = !busy, modifier = Modifier.size(50.dp)) {
-                                            Icon(Icons.Filled.Add, fileLabel, tint = colors.onSurface)
+                                        IconButton({ fileMenu = !fileMenu }, enabled = !busy, modifier = Modifier.size(50.dp)) {
+                                            Icon(Icons.Filled.Add, fileLabel, tint = colors.onSurface, modifier = Modifier.graphicsLayer { rotationZ = plusAngle })
                                         }
                                         AnchoredBubbleMenu(fileMenu, { fileMenu = false }, shape = RoundedCornerShape(24.dp)) {
                                             DropdownMenuItem(text = { Text(photoLabel) }, leadingIcon = { Icon(Icons.Filled.Image, null) }, onClick = {

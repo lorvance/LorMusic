@@ -105,6 +105,60 @@ enum class LorraineReasoningLevel(
     MEDIUM("medium", "Средний", "Баланс скорости и глубины", 1800),
     HIGH("high", "Высокий", "Глубокий пошаговый анализ", 3200);
 
+    fun label(lang: String): String = when (this) {
+        LOW -> when (lang.lowercase()) {
+            "en" -> "Light"
+            "uk" -> "Легкий"
+            "de" -> "Leicht"
+            "pl" -> "Lekki"
+            "kk" -> "Жеңіл"
+            else -> labelRu
+        }
+        MEDIUM -> when (lang.lowercase()) {
+            "en" -> "Medium"
+            "uk" -> "Середній"
+            "de" -> "Mittel"
+            "pl" -> "Średni"
+            "kk" -> "Орташа"
+            else -> labelRu
+        }
+        HIGH -> when (lang.lowercase()) {
+            "en" -> "High"
+            "uk" -> "Високий"
+            "de" -> "Hoch"
+            "pl" -> "Wysoki"
+            "kk" -> "Жоғары"
+            else -> labelRu
+        }
+    }
+
+    fun desc(lang: String): String = when (this) {
+        LOW -> when (lang.lowercase()) {
+            "en" -> "Fast and concise answers"
+            "uk" -> "Швидкі та стислі відповіді"
+            "de" -> "Schnelle und knappe Antworten"
+            "pl" -> "Szybkie i zwięzłe odpowiedzi"
+            "kk" -> "Жылдам әрі қысқа жауаптар"
+            else -> descRu
+        }
+        MEDIUM -> when (lang.lowercase()) {
+            "en" -> "Balance of speed and depth"
+            "uk" -> "Баланс швидкості та глибини"
+            "de" -> "Balance aus Tempo und Tiefe"
+            "pl" -> "Balans szybkości i głębi"
+            "kk" -> "Жылдамдық пен тереңдік теңгерімі"
+            else -> descRu
+        }
+        HIGH -> when (lang.lowercase()) {
+            "en" -> "Deep step-by-step analysis"
+            "uk" -> "Глибокий покроковий аналіз"
+            "de" -> "Tiefe Schritt-für-Schritt-Analyse"
+            "pl" -> "Głęboka analiza krok po kroku"
+            "kk" -> "Терең қадамдық талдау"
+            else -> descRu
+        }
+    }
+
     companion object {
         fun fromId(raw: String?): LorraineReasoningLevel =
             entries.firstOrNull { it.id == raw } ?: MEDIUM

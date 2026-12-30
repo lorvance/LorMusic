@@ -2,6 +2,9 @@
 
 package com.lormusic.app
 
+import com.lormusic.app.ui.components.beneathFullscreen
+import androidx.compose.foundation.border
+
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import com.lormusic.app.ui.components.BlurredAlertDialog as AlertDialog
@@ -365,6 +368,10 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
     val newYearMode by remember(context) { com.lormusic.app.ui.components.newYearModePreference(context) }
     val snowMode by remember(context) { com.lormusic.app.ui.components.snowModePreference(context) }
     val legacyDesign by remember(context) { com.lormusic.app.ui.components.legacyDesignPreference(context) }
+    val newLiquidGlassStyle by remember(context) { com.lormusic.app.ui.components.newLiquidGlassStylePreference(context) }
+    val betaTabletMode by remember(context) { com.lormusic.app.ui.components.betaTabletModePreference(context) }
+    val screenCfgRoot = androidx.compose.ui.platform.LocalConfiguration.current
+    val isTabletLayout = betaTabletMode && (screenCfgRoot.screenWidthDp >= 600 || screenCfgRoot.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
     val dialogOverlayHost = remember { com.lormusic.app.ui.components.DialogOverlayHost() }
 
     com.lormusic.app.ui.components.ModernGlassProviders(sourceKey=appBackdrop) {
@@ -374,6 +381,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
         com.lormusic.app.ui.components.LocalNewYearMode provides newYearMode,
         com.lormusic.app.ui.components.LocalSnowMode provides snowMode,
         com.lormusic.app.ui.components.LocalLegacyDesign provides legacyDesign,
+        com.lormusic.app.ui.components.LocalNewLiquidGlassStyle provides newLiquidGlassStyle,
         com.lormusic.app.ui.components.LocalDialogOverlayHost provides dialogOverlayHost,
         com.lormusic.app.ui.components.LocalAppHazeState provides hazeState,
         com.lormusic.app.ui.components.LocalAppBlurEnabled provides effectiveEnableBlur,
@@ -382,7 +390,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
         com.lormusic.app.ui.components.LocalPlayerWindow provides playerWindow,
         LocalAppBackdrop provides appBackdrop,
         LocalLiquidGlassEnabled provides isGlassActive,
-        LocalBottomControlsHeight provides bottomControlsHeight,
+        LocalBottomControlsHeight provides if (isTabletLayout) 16.dp else bottomControlsHeight,
         LocalLiquidGlassTransparency provides playerViewModel.glassTransparency.value,
         LocalPureMaterialYou provides pureMaterialYou,
         LocalMaterialArrows provides playerViewModel.materialArrows.value,
@@ -404,9 +412,11 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
             color = MaterialTheme.colorScheme.background
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                val mainTabPaneContent: @Composable () -> Unit = {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .beneathFullscreen(playerWindow.settled || lorraineWindow.settled || profileEditorWindow.settled)
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                     val topLevelMode = when {
@@ -723,6 +733,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                 hazeState = hazeState,
                                                 enableBlur = effectiveEnableBlur,
                                                 useLiquidGlass = effectiveUseLiquidGlass,
+                                                onPauseMusic = { if (isPlaying) playerViewModel.togglePlayPause() },
                                                 onBackToLibrary = { selectedTab = LorTab.LIBRARY },
                                                 onOpenNavigationSettings = {
                                                     openNavigationRequest = true
@@ -1035,6 +1046,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                     LocalDockSharedScope provides this@SharedTransitionLayout,
                                     LocalDockVisibilityScope provides this@AnimatedContent
                                 ) {
+                                    if (!isTabletLayout) {
                                     if (inline) {
                                         Row(
                                             Modifier
@@ -1231,15 +1243,172 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                             }
                                         }
                                     }
+                                    } // end if (!isTabletLayout)
                                 }
                             }
                         }
                     }
                 }
+                } // end mainTabPaneContent
+
+                if (isTabletLayout) {
+                    val paneShape = RoundedCornerShape(28.dp)
+                    val paneBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        com.lormusic.app.ui.components.TabletSideNavRail(
+                            tabOrder = playerViewModel.navTabOrder.value,
+                            selected = selectedTab,
+                            onSelect = { tab ->
+                                if (isYtMusicMode) playerViewModel.exitYtMusicMode()
+                                if (isSoundCloudMode) playerViewModel.exitSoundCloudMode()
+                                isBottomLocalSearchActive = false
+                                selectedTab = tab
+                            },
+                            isSearchActive = isBottomLocalSearchActive && selectedTab == LorTab.LIBRARY,
+                            onToggleSearch = {
+                                if (isYtMusicMode) playerViewModel.selectYtTab(YtMusicTab.SEARCH)
+                                else if (isSoundCloudMode) playerViewModel.selectScTab(ScTab.SEARCH)
+                                else {
+                                    selectedTab = LorTab.LIBRARY
+                                    isBottomLocalSearchActive = !isBottomLocalSearchActive
+                                }
+                            },
+                            hazeState = hazeState,
+                            enableBlur = effectiveEnableBlur,
+                            useLiquidGlass = effectiveUseLiquidGlass
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(paneShape)
+                                .border(1.dp, paneBorder, paneShape)
+                        ) {
+                            mainTabPaneContent()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.05f)
+                                .fillMaxHeight()
+                                .clip(paneShape)
+                                .border(1.dp, paneBorder, paneShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            val activeSong = currentSong
+                            if (activeSong != null) {
+                                NowPlayingScreen(
+                                    song = activeSong,
+                                    isPlaying = isPlaying,
+                                    isFavorite = playerViewModel.isFavorite(activeSong.id),
+                                    positionMs = positionMs,
+                                    durationMs = durationMs,
+                                    shuffleOn = shuffleOn,
+                                    repeatMode = repeatMode,
+                                    playbackSpeed = playbackSpeed,
+                                    sleepTimerRemainingSec = sleepTimerRemainingSec,
+                                    queue = queue,
+                                    lyrics = currentLyrics,
+                                    isLoadingLyrics = isLoadingLyrics,
+                                    useSquigglySlider = useSquigglySlider,
+                                    useAlbumArtGradient = playerViewModel.useAlbumArtGradient.value,
+                                    enableSwipe = enablePlayerSwipe,
+                                    betaDynamicPlaybackContext = playerViewModel.betaDynamicPlaybackContext.value,
+                                    playbackContext = playerViewModel.currentPlaybackContext.value,
+                                    useDynamicPlayerColors = playerViewModel.useDynamicPlayerColors.value,
+                                    enableBlur = effectiveEnableBlur,
+                                    useLiquidGlass = effectiveUseLiquidGlass,
+                                    playlists = playlists,
+                                    isDownloading = downloadingSongIds.contains(activeSong.id),
+                                    downloadProgressFraction = playerViewModel.downloadProgress.value[activeSong.id] ?: 0f,
+                                    onAddToPlaylist = { plId, targetSong -> playerViewModel.addSongToPlaylist(plId, targetSong) },
+                                    onRemoveFromPlaylist = { plId, songId -> playerViewModel.removeSongFromPlaylist(plId, songId) },
+                                    onCreatePlaylist = { name -> playerViewModel.createPlaylist(name, listOf(activeSong)) },
+                                    onDownloadTrack = {
+                                        if (activeSong.isRemoteSc || activeSong.id.startsWith("sc_") || activeSong.uri.startsWith("sc://")) {
+                                            playerViewModel.downloadScSongWithTags(activeSong)
+                                        } else {
+                                            playerViewModel.downloadYtSongWithTags(activeSong)
+                                        }
+                                    },
+                                    onTogglePlay = playerViewModel::togglePlayPause,
+                                    onNext = playerViewModel::skipNext,
+                                    onPrevious = playerViewModel::skipPrevious,
+                                    onSeek = playerViewModel::seekTo,
+                                    onToggleShuffle = playerViewModel::toggleShuffle,
+                                    onCycleRepeat = playerViewModel::cycleRepeatMode,
+                                    onToggleFavorite = { playerViewModel.toggleFavorite(activeSong) },
+                                    onCycleSpeed = {
+                                        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                                        val nextIdx = (speeds.indexOf(playbackSpeed) + 1) % speeds.size
+                                        playerViewModel.setPlaybackSpeed(speeds[nextIdx])
+                                    },
+                                    onSelectSleepTimer = playerViewModel::setSleepTimer,
+                                    onPlayFromQueue = { idx -> playerViewModel.setQueueAndPlay(queue, idx, false) },
+                                    onRemoveFromQueue = playerViewModel::removeQueueItemAt,
+                                    onRefreshLyrics = { playerViewModel.loadLyricsFor(activeSong) },
+                                    onTranslateLyrics = {
+                                        val target = when (appLanguage) {
+                                            AppLanguage.KK -> "kk"
+                                            AppLanguage.UK -> "uk"
+                                            AppLanguage.EN -> "en"
+                                            AppLanguage.PL -> "pl"
+                                            AppLanguage.DE -> "de"
+                                            AppLanguage.SYSTEM -> java.util.Locale.getDefault().language
+                                                .takeIf { it in setOf("ru", "en", "uk", "pl", "de") } ?: "ru"
+                                            else -> "ru"
+                                        }
+                                        playerViewModel.translateCurrentLyrics(target)
+                                    },
+                                    onOpenSongActions = { songForActionsSheet = activeSong },
+                                    onOpenTagEditor = { songForTagEditor = activeSong },
+                                    onOpenArtistProfile = { artist -> playerViewModel.openArtistProfile(artist) },
+                                    onSelectAudioDevice = playerViewModel::setPreferredAudioDevice,
+                                    onClose = {}
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(56.dp)
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(
+                                        text = betaText(
+                                            "Выберите трек для воспроизведения",
+                                            "Select a track to play",
+                                            "Виберіть трек для відтворення",
+                                            "Wähle einen Titel zum Abspielen",
+                                            "Wybierz utwór do odtworzenia"
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    mainTabPaneContent()
+                }
 
                 com.lormusic.app.ui.components.PlayerWindow(
                     state = playerWindow,
-                    open = showNowPlaying && currentSong != null,
+                    open = !isTabletLayout && showNowPlaying && currentSong != null,
                     song = currentSong,
                     onBack = { showNowPlaying = false }
                 ) {

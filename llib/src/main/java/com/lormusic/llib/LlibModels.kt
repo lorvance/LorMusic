@@ -23,6 +23,7 @@ data class LlibUser(
     val bannerUrl: String = "",
     val badges: List<String> = emptyList(),
     val nickColorStart: String = "",
+    val nickColorMid: String = "",
     val nickColorEnd: String = "",
     val profileBgStart: String = "",
     val profileBgEnd: String = "",
@@ -37,7 +38,8 @@ data class LlibDevice(
     val deviceName: String,
     val platform: String,
     val lastActive: Long,
-    val isCurrent: Boolean
+    val isCurrent: Boolean,
+    val appClient: String = ""
 )
 
 data class LlibTrack(
@@ -79,12 +81,21 @@ data class LlibComment(
     val nickname: String,
     val username: String,
     val badges: List<String>,
+    val nickColorStart: String = "",
+    val nickColorMid: String = "",
+    val nickColorEnd: String = "",
     val text: String,
     val createdAt: Long,
     val replyToId: String = "",
     val replyToAuthor: String = "",
     val replyToText: String = "",
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    val voiceUrl: String = "",
+    val voiceDurationMs: Long = 0L,
+    val voiceWaveform: List<Int> = emptyList(),
+    val fileUrl: String = "",
+    val fileName: String = "",
+    val fileSize: Long = 0L
 )
 
 data class LlibEmojiPack(

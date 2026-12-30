@@ -228,7 +228,7 @@ class PreferencesRepository(context: Context) {
     }
 
     fun getEnablePlayerSwipe(): Boolean {
-        return prefs.getBoolean(KEY_ENABLE_PLAYER_SWIPE, true)
+        return true
     }
 
     fun saveEnablePlayerSwipe(enabled: Boolean) {
@@ -253,8 +253,8 @@ class PreferencesRepository(context: Context) {
     }
 
     fun getAccentColor(): AppAccentColor {
-        val raw = prefs.getString(KEY_ACCENT_COLOR, AppAccentColor.PIXEL_BLUE.name) ?: AppAccentColor.PIXEL_BLUE.name
-        return AppAccentColor.entries.find { it.name == raw } ?: AppAccentColor.PIXEL_BLUE
+        val raw = prefs.getString(KEY_ACCENT_COLOR, AppAccentColor.MONOCHROME.name) ?: AppAccentColor.MONOCHROME.name
+        return AppAccentColor.entries.find { it.name == raw } ?: AppAccentColor.MONOCHROME
     }
 
     fun saveAccentColor(color: AppAccentColor) {
@@ -700,7 +700,7 @@ class PreferencesRepository(context: Context) {
     }
 
     fun getBetaSeparateHeaderBubbles(): Boolean {
-        return prefs.getBoolean(KEY_BETA_SEPARATE_HEADER_BUBBLES, true)
+        return true
     }
 
     fun saveBetaSeparateHeaderBubbles(enabled: Boolean) {
@@ -708,7 +708,7 @@ class PreferencesRepository(context: Context) {
     }
 
     fun getBetaDynamicPlaybackContext(): Boolean {
-        return prefs.getBoolean(KEY_BETA_DYNAMIC_PLAYBACK_CONTEXT, true)
+        return true
     }
 
     fun saveBetaDynamicPlaybackContext(enabled: Boolean) {

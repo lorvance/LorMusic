@@ -11,7 +11,7 @@ import javax.net.ssl.HttpsURLConnection
  * Not exposed to fork code: forks cannot call arbitrary endpoints or change the server URL.
  */
 internal object LlibTransport {
-    internal const val VERSION = "1.10.1"
+    internal const val VERSION = "1.10.2"
     private const val ORIGIN = "https://lormusic.duckdns.org"
 
     @Volatile
@@ -59,6 +59,7 @@ internal object LlibTransport {
                 setRequestProperty("X-LLIB-Key", k)
                 setRequestProperty("X-LLIB-Client", forkName)
                 setRequestProperty("X-LLIB-Version", VERSION)
+                setRequestProperty("X-App-Client", "$forkName ($VERSION)")
                 if (auth && bearerToken.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $bearerToken")
                 }

@@ -89,6 +89,20 @@ fun Modifier.liquidGlass(
 fun headerGlassStyle(enableBlur: Boolean = true, dock: Boolean = false): io.github.ntvien.liquidglass.GlassStyle {
     val surface = MaterialTheme.colorScheme.surface
     val power = 1f - LocalLiquidGlassTransparency.current.coerceIn(0, 100) / 100f
+    if (LocalNewLiquidGlassStyle.current) {
+        return io.github.ntvien.liquidglass.GlassDefaults.card().copy(
+            blur = if (enableBlur) 14.dp else 0.dp,
+            lensHeight = 30.dp,
+            lensAmount = 88.dp,
+            chromaticAberration = true,
+            vibrancy = true,
+            surface = surface.copy(alpha = .06f + .09f * power),
+            fallbackSurface = surface.copy(alpha = .86f),
+            shadowRadius = 0.dp,
+            highlightWidth = 1.dp,
+            highlightAlpha = .85f,
+        )
+    }
     return io.github.ntvien.liquidglass.GlassDefaults.card().copy(
         blur = if (enableBlur) 36.dp else 0.dp,
         lensHeight = 24.dp,

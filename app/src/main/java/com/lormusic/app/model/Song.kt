@@ -135,7 +135,8 @@ enum class AppAccentColor(
     val lightHex: Long? = null,
     val deepHex: Long? = null
 ) {
-    PIXEL_BLUE("Pixel Blue", 0xFF6489D8, isDefault = true),
+    MONOCHROME("Monochrome", 0xFFFFFFFF, isDefault = true, lightHex = 0xFFD4D4D4, deepHex = 0xFF474747),
+    PIXEL_BLUE("Pixel Blue", 0xFF6489D8),
     SOFT_LAVENDER("Soft Lavender", 0xFFA18BD4),
     SAGE_GREEN("Sage Green", 0xFF719B83),
     PEACH_CORAL("Peach Coral", 0xFFD98B79),

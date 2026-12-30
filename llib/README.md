@@ -1,19 +1,19 @@
-# LLIB (LorMusic Library) v1.10.1
+# LLIB (LorMusic Library) v1.10.2 TEST-1
 
 Официальная клиентская библиотека для безопасного подключения форков к серверам **LorMusic**.
-Начиная с **1.10.1**, версия LLIB совпадает с версией **LorMusic**.
+Версия LLIB синхронизирована с версией **LorMusic**.
 
 ## Безопасность и ограничения
-- **Только официальные функции LorMusic**: аккаунты, QR-вход, профили, закреплённые достижения, публичные плейлисты, новости и комментарии (включая ответы и редактирование), Lorraine AI, магазин эмодзи.
+- **Только официальные функции LorMusic**: аккаунты, QR-вход, профили (включая видео-аватары и 3-цветные ники), закреплённые достижения, публичные плейлисты, новости и комментарии (фото, голосовые сообщения, файлы, ответы, редактирование), Lorraine AI, магазин эмодзи.
 - **Никаких произвольных запросов**: сетевой транспорт `LlibTransport` закрыт (`internal`), базовый URL зашит внутри, публичные методы строго типизированы.
 - **Серверная защита (`llib_guard.py`)**:
-  - Авторизация каждого форка по индивидуальному ключу `llib_fk_...` (выдаётся в официальном LLIB Telegram-боте, до **3 форков** на один Telegram ID).
+  - Авторизация каждого форка по индивидуальному ключу `llib_fk_...` (выдаётся в Telegram-боте @lorforksbot, до **3 форков** на один Telegram ID).
   - Строгий allowlist эндпоинтов — любые посторонние или админские маршруты возвращают `403`.
   - Санитизация JSON-полей — форк не может сохранять кастомные данные в профиле/настройках или подменять системный промпт Lorraine (`extra_system` и `system`-сообщения отбрасываются на сервере).
   - Rate limit: `60 запросов/мин` на ключ форка.
 
 ## Получение ключа форка
-Откройте официального Telegram-бота LLIB:
+Откройте Telegram-бота **@lorforksbot**:
 - `/newfork` — создать новый форк (пошагово или `/newfork НазваниеФорка`), максимум **3 форка** на один Telegram аккаунт
 - `/myforks` — список ваших форков и ключей
 - `/rotate <id>` — перевыпустить ключ при утечке
@@ -21,11 +21,11 @@
 
 ## Подключение в форк (Android / Gradle)
 
-1. Положите `llib-1.10.1.aar` в папку `app/libs/`.
+1. Положите `llib-1.10.2-TEST-1.aar` в папку `app/libs/`.
 2. В `app/build.gradle.kts` добавьте:
 ```kotlin
 dependencies {
-    implementation(files("libs/llib-1.10.1.aar"))
+    implementation(files("libs/llib-1.10.2-TEST-1.aar"))
 }
 ```
 3. Инициализируйте при старте приложения:
@@ -41,17 +41,30 @@ LlibClient.init(
 
 // Пример использования (внутри coroutine):
 val (token, user) = LlibClient.auth.loginEmail("user@example.com", "password").getOrThrow()
-val profile = LlibClient.auth.publicProfile("lorvance").getOrThrow() // работает по id, @username или public_id
-LlibClient.auth.setPinnedAchievement(45).getOrThrow()
-val playlists = LlibClient.playlists.list().getOrThrow()
-LlibClient.news.editComment(commentId, "Обновлённый текст").getOrThrow()
-val reply = LlibClient.lorraine.chat(
-    messages = listOf(LlibChatMessage("user", "Посоветуй треки")),
-    reasoningLevel = LlibReasoningLevel.MEDIUM
+val profile = LlibClient.auth.publicProfile("lorvance").getOrThrow()
+
+// 3-цветный ник и видео-аватар (при наличии разблокировки)
+LlibClient.auth.updateProfile(
+    nickColorStart = "#7BB5F9",
+    nickColorMid = "#E879F9",
+    nickColorEnd = "#F26B8A"
+).getOrThrow()
+
+// Голосовое сообщение и файл в комментариях к новостям
+LlibClient.news.postComment(
+    postId = postId,
+    voiceBase64 = voiceB64,
+    voiceDurationMs = 8500L
+).getOrThrow()
+
+LlibClient.news.postComment(
+    postId = postId,
+    fileBase64 = fileB64,
+    fileName = "notes.txt"
 ).getOrThrow()
 ```
 
-## Что нового в LLIB 1.10.1
-- Нумерация версий синхронизирована с LorMusic (`1.10.1`).
-- Исправлен баг «Профиль не найден» (`GET /users/<id|username|public_id>` и `GET /users/search`, плюс серверная совместимость для форков на `1.0.0`).
-- Добавлены новые методы серверной части 1.10.1: `auth.setPinnedAchievement`, `auth.recordCheckersWin`, `auth.createQrLogin` / `pollQrLogin` / `approveQrLogin`, `news.editComment`, ответы на комментарии (`replyToId`), а также поля `pinnedAchievementId`, `checkersWins` и корректный парсинг `fav_track`.
+## Что нового в LLIB 1.10.2 TEST-1
+- Поддержка голосовых сообщений (`voiceBase64`, `voiceDurationMs`, `voiceUrl`) и файлов (`fileBase64`, `fileName`, `fileUrl`, `fileSize`) в комментариях к новостям (с автоматическим fallback `"This message is not available in your version"` для старых версий).
+- Поддержка 3-цветных градиентных ников (`nickColorMid`) в `LlibUser`, `LlibComment` и `auth.updateProfile`.
+- Поддержка загрузки видео/GIF аватаров (`avatarBase64`, `avatarExt`) и баннеров (`bannerBase64`, `bannerExt`) в `auth.updateProfile`.

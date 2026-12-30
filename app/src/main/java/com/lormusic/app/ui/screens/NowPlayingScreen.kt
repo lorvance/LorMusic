@@ -190,8 +190,30 @@ fun NowPlayingScreen(
     val playButtonContentColor = if (useDynamicPlayerColors) getContrastingContentColor(effectiveAccentColor) else MaterialTheme.colorScheme.onPrimary
 
     val playerChromeHaze = remember { HazeState() }
+    val playerBgColor = MaterialTheme.colorScheme.background
     val playerChromeBackdrop = androidx.compose.runtime.key(showLyrics) {
         com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    }
+    val playerMenuBackdrop = androidx.compose.runtime.key(showLyrics) {
+        com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    }
+    val playerAppBackdrop = androidx.compose.runtime.key(showLyrics) {
+        rememberLayerBackdrop(onDraw = {
+            drawRect(playerBgColor)
+            drawContent()
+        })
+    }
+    val playerBgAppBackdrop = androidx.compose.runtime.key(showLyrics) {
+        rememberLayerBackdrop(onDraw = {
+            drawRect(playerBgColor)
+            drawContent()
+        })
+    }
+    val playerMenuGlassSource = remember(playerMenuBackdrop) {
+        com.lormusic.app.ui.components.NtBackdropAdapter(playerMenuBackdrop)
+    }
+    val playerMenuGlassBackdrops = remember(playerMenuGlassSource) {
+        io.github.ntvien.liquidglass.GlassBackdrops(playerMenuGlassSource, playerMenuGlassSource, samplesContent = true)
     }
     val playerGlassSource = remember(playerChromeBackdrop) {
         com.lormusic.app.ui.components.NtBackdropAdapter(playerChromeBackdrop)
@@ -204,6 +226,11 @@ fun NowPlayingScreen(
         modifier = Modifier
             .fillMaxSize()
             .then(
+                if (useLiquidGlass && isLiquidGlassSupported()) {
+                    Modifier.layerBackdrop(playerAppBackdrop).playerLayerBackdrop(playerMenuBackdrop)
+                } else Modifier
+            )
+            .then(
                 if (showSleepDialog && enableBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     Modifier.blur(24.dp)
                 } else {
@@ -215,7 +242,7 @@ fun NowPlayingScreen(
         Box(
             Modifier.matchParentSize()
                 .then(if (useLiquidGlass && isLiquidGlassSupported()) {
-                    Modifier.playerLayerBackdrop(playerChromeBackdrop).hazeSource(playerChromeHaze)
+                    Modifier.layerBackdrop(playerBgAppBackdrop).playerLayerBackdrop(playerChromeBackdrop).hazeSource(playerChromeHaze)
                 } else Modifier.hazeSource(playerChromeHaze))
                 .background(MaterialTheme.colorScheme.background)
         ) {
@@ -226,6 +253,7 @@ fun NowPlayingScreen(
 
         }
 
+        CompositionLocalProvider(LocalAppBackdrop provides playerBgAppBackdrop) {
         Box(Modifier.fillMaxSize().beneath(lyricsWindow).hazeSource(playerChromeHaze)) {
                 Column(
                     modifier = Modifier
@@ -292,11 +320,23 @@ fun NowPlayingScreen(
                             )
                         }
                         var menuButtonBounds by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
-                        DisposableEffect(playerChromeHaze) {
+                        DisposableEffect(playerChromeHaze, playerMenuBackdrop, playerAppBackdrop, playerMenuGlassBackdrops) {
                             com.lormusic.app.ui.components.SongActionAnchor.playerHaze = playerChromeHaze
+                            com.lormusic.app.ui.components.SongActionAnchor.playerModernBackdrop = playerMenuBackdrop
+                            com.lormusic.app.ui.components.SongActionAnchor.playerAppBackdrop = playerAppBackdrop
+                            com.lormusic.app.ui.components.SongActionAnchor.playerGlassBackdrops = playerMenuGlassBackdrops
                             onDispose {
                                 if (com.lormusic.app.ui.components.SongActionAnchor.playerHaze === playerChromeHaze) {
                                     com.lormusic.app.ui.components.SongActionAnchor.playerHaze = null
+                                }
+                                if (com.lormusic.app.ui.components.SongActionAnchor.playerModernBackdrop === playerMenuBackdrop) {
+                                    com.lormusic.app.ui.components.SongActionAnchor.playerModernBackdrop = null
+                                }
+                                if (com.lormusic.app.ui.components.SongActionAnchor.playerAppBackdrop === playerAppBackdrop) {
+                                    com.lormusic.app.ui.components.SongActionAnchor.playerAppBackdrop = null
+                                }
+                                if (com.lormusic.app.ui.components.SongActionAnchor.playerGlassBackdrops === playerMenuGlassBackdrops) {
+                                    com.lormusic.app.ui.components.SongActionAnchor.playerGlassBackdrops = null
                                 }
                             }
                         }
@@ -304,6 +344,9 @@ fun NowPlayingScreen(
                             onClick = {
                                 com.lormusic.app.ui.components.SongActionAnchor.bounds = menuButtonBounds
                                 com.lormusic.app.ui.components.SongActionAnchor.playerHaze = playerChromeHaze
+                                com.lormusic.app.ui.components.SongActionAnchor.playerModernBackdrop = playerMenuBackdrop
+                                com.lormusic.app.ui.components.SongActionAnchor.playerAppBackdrop = playerAppBackdrop
+                                com.lormusic.app.ui.components.SongActionAnchor.playerGlassBackdrops = playerMenuGlassBackdrops
                                 onOpenSongActions()
                             },
                             modifier = Modifier
@@ -478,7 +521,11 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onGloballyPositioned { lyricsBanner = it.boundsInRoot() }
-                            .graphicsLayer { alpha = if (lyricsWindow.visible && !lyricsFromCover) 0f else 1f }
+                            .graphicsLayer {
+                                alpha = if (lyricsWindow.visible && !lyricsFromCover) {
+                                    (1f - lyricsWindow.progress.value * 2.4f).coerceIn(0f, 1f)
+                                } else 1f
+                            }
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -782,6 +829,7 @@ fun NowPlayingScreen(
 
                 }
         }
+        }
 
         val lyricsContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize()) {
@@ -831,54 +879,21 @@ fun NowPlayingScreen(
 
         LiquidWindow(
             state = lyricsWindow,
-            open = showLyrics && lyricsFromCover,
+            open = showLyrics,
             origin = lyricsOrigin,
             onBack = { showLyrics = false },
-            originCorner = 30.dp,
+            originCorner = if (lyricsFromCover) 30.dp else 18.dp,
             shrink = true,
-            cover = {
-                SongArtwork(song.coverColorSeed, Modifier.fillMaxSize(), song.albumArtUri, song.uri, cornerRadius = 0.dp, large = true)
+            softClose = !lyricsFromCover,
+            cover = if (lyricsFromCover) {
+                {
+                    SongArtwork(song.coverColorSeed, Modifier.fillMaxSize(), song.albumArtUri, song.uri, cornerRadius = 0.dp, large = true)
+                }
+            } else {
+                null
             }
         ) {
             lyricsContent()
-        }
-
-        val bannerOpen = showLyrics && !lyricsFromCover
-        val bannerProgress = remember { Animatable(0f) }
-        var bannerPresent by remember { mutableStateOf(false) }
-        LaunchedEffect(bannerOpen) {
-            if (bannerOpen) {
-                bannerPresent = true
-                bannerProgress.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 360f, visibilityThreshold = 0.001f))
-            } else if (bannerPresent) {
-                bannerProgress.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f, visibilityThreshold = 0.002f))
-                bannerPresent = false
-            }
-        }
-        if (bannerOpen || bannerPresent) {
-            com.lormusic.app.ui.components.GestureBack(
-                enabled = bannerOpen,
-                onProgress = { p -> bannerProgress.snapTo((1f - p * 0.42f).coerceIn(0f, 1f)) },
-                onCancel = { bannerProgress.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) },
-                onBack = { showLyrics = false }
-            )
-            val p = bannerProgress.value.coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val inv = 1f - p
-                        alpha = (p * 1.35f).coerceIn(0f, 1f)
-                        val s = 0.93f + 0.07f * p
-                        scaleX = s
-                        scaleY = s
-                        translationY = inv * 58.dp.toPx()
-                        shape = RoundedCornerShape((28f * inv).dp)
-                        clip = inv > 0.01f
-                    }
-            ) {
-                lyricsContent()
-            }
         }
     }
 
@@ -2243,10 +2258,21 @@ internal fun Modifier.lyricsGlassBubble(
     if (!isLiquidGlass || !isLiquidGlassSupported() || com.lormusic.app.ui.components.LocalPureMaterialYou.current) {
         return liquidGlassBubble(shape, hazeState, enableBlur, isLiquidGlass)
     }
-    val surface = MaterialTheme.colorScheme.surface
-    val style = com.lormusic.app.ui.components.headerGlassStyle(enableBlur)
+    // High-refraction crystal-clear Liquid Glass with chromatic aberration over LivingArtwork + lyrics
+    val style = io.github.ntvien.liquidglass.GlassDefaults.card().copy(
+        blur = if (enableBlur) 14.dp else 0.dp,
+        lensHeight = 30.dp,
+        lensAmount = 88.dp,
+        chromaticAberration = true,
+        vibrancy = true,
+        surface = Color.White.copy(alpha = 0.08f),
+        fallbackSurface = Color(0xFF1A1A22).copy(alpha = 0.85f),
+        shadowRadius = 0.dp,
+        highlightWidth = 1.dp,
+        highlightAlpha = 0.85f
+    )
     return modernLiquidGlass(
-        style = style.copy(blur = 44.dp, surface = surface.copy(alpha = .78f), fallbackSurface = surface.copy(alpha = .96f)),
+        style = style,
         shape = shape,
         interaction = io.github.ntvien.liquidglass.rememberGlassInteraction()
     )

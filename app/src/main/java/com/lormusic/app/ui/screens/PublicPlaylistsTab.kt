@@ -28,6 +28,9 @@ import com.lormusic.app.model.LocalStrings
 import com.lormusic.app.model.Playlist
 import com.lormusic.app.ui.components.LiquidWindow
 import com.lormusic.app.ui.components.beneath
+import com.lormusic.app.ui.components.backdrop.backdrops.layerBackdrop
+import com.lormusic.app.ui.components.isLiquidGlassSupported
+import com.kyant.backdrop.backdrops.layerBackdrop as playerLayerBackdrop
 import com.lormusic.app.ui.components.rememberLiquidWindowState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -178,6 +181,16 @@ fun YtPublicPlaylistsTab(
         var searchQuery by remember { mutableStateOf("") }
         var searchResults by remember { mutableStateOf<List<Song>>(emptyList()) }
         var searching by remember { mutableStateOf(false) }
+        val searchHaze = remember { HazeState() }
+        val searchModernBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+        val searchGlassBackdrops = remember(searchModernBackdrop) {
+            val source = com.lormusic.app.ui.components.NtBackdropAdapter(searchModernBackdrop)
+            io.github.ntvien.liquidglass.GlassBackdrops(source, source, samplesContent = true)
+        }
+        val searchAppBackdrop = com.lormusic.app.ui.components.backdrop.backdrops.rememberLayerBackdrop(onDraw = {
+            drawRect(colors.background)
+            drawContent()
+        })
 
         LaunchedEffect(searchQuery) {
             val q = searchQuery.trim()
@@ -186,10 +199,10 @@ fun YtPublicPlaylistsTab(
                 return@LaunchedEffect
             }
             searching = true
-            kotlinx.coroutines.delay(320)
+            kotlinx.coroutines.delay(300)
             searchResults = withContext(Dispatchers.IO) {
-                val yt = async { runCatching { YouTubeMusicRepository.searchYtMusic(q, 10) }.getOrDefault(emptyList()) }
-                val sc = async { runCatching { SoundCloudRepository.searchSoundCloud(q, 8) }.getOrDefault(emptyList()) }
+                val yt = async { runCatching { YouTubeMusicRepository.searchYtMusic(q, 16) }.getOrDefault(emptyList()) }
+                val sc = async { runCatching { SoundCloudRepository.searchSoundCloud(q, 12) }.getOrDefault(emptyList()) }
                 val a = yt.await()
                 val b = sc.await()
                 val merged = mutableListOf<Song>()
@@ -203,37 +216,140 @@ fun YtPublicPlaylistsTab(
             searching = false
         }
 
-        BlurredAlertDialog(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showAddTrackDialog = false },
-            title = { Text(betaText("Добавить трек (YT / SC)", "Add track (YT / SC)", "Додати трек (YT / SC)", "Titel hinzufügen (YT / SC)", "Dodaj utwór (YT / SC)"), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(betaText("Поиск песен...", "Search songs...", "Пошук пісень...", "Songs suchen...", "Szukaj utworów...")) },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Filled.Search, null) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (searching) {
-                        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.heightIn(max = 280.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            CompositionLocalProvider(
+                io.github.ntvien.liquidglass.LocalGlassBackdrops provides searchGlassBackdrops,
+                com.lormusic.app.ui.components.LocalModernBackdrop provides searchModernBackdrop,
+                com.lormusic.app.ui.components.LocalAppBackdrop provides searchAppBackdrop,
+                com.lormusic.app.ui.components.LocalAppHazeState provides searchHaze
+            ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = colors.background
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(colors.background)
+                            .hazeSource(searchHaze)
+                            .then(
+                                if (useLiquidGlass && isLiquidGlassSupported()) {
+                                    Modifier.layerBackdrop(searchAppBackdrop).playerLayerBackdrop(searchModernBackdrop)
+                                } else Modifier
+                            ),
+                        contentPadding = PaddingValues(
+                            top = statusBarTop + 132.dp,
+                            bottom = 32.dp,
+                            start = 16.dp,
+                            end = 16.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (searching) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                                }
+                            }
+                        } else if (searchQuery.trim().length < 2) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Filled.Search, null, tint = colors.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(44.dp))
+                                        Text(
+                                            text = betaText(
+                                                "Введите название трека или артиста",
+                                                "Enter a song or artist name",
+                                                "Введіть назву треку або виконавця",
+                                                "Titel oder Künstler eingeben",
+                                                "Wpisz tytuł utworu lub wykonawcę"
+                                            ),
+                                            color = colors.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (searchResults.isEmpty()) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = betaText("Ничего не найдено", "Nothing found", "Нічого не знайдено", "Nichts gefunden", "Nic nie znaleziono"),
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else {
                             items(searchResults, key = { it.id }) { s ->
                                 val already = targetPl.tracks.any { it.id == s.id }
+                                val isThisPlaying = currentSong?.id == s.id && isPlaying
+                                val isThisCurrent = currentSong?.id == s.id
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colors.surfaceContainerHigh)
-                                        .clickable(enabled = !already) {
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (isThisCurrent) colors.primaryContainer.copy(alpha = 0.35f) else colors.surfaceContainerHigh)
+                                        .clickable {
+                                            // Tap track row to preview-play before adding!
+                                            onPlayQueue(listOf(s), 0, false, null)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(modifier = Modifier.size(48.dp)) {
+                                        SongArtwork(
+                                            seed = s.coverColorSeed,
+                                            albumArtUri = s.albumArtUri,
+                                            songUri = s.uri,
+                                            cornerRadius = 11.dp,
+                                            showEqualizerOverlay = isThisCurrent,
+                                            isPlaying = isThisPlaying,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = s.title,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontWeight = if (isThisCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isThisCurrent) colors.primary else colors.onSurface,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = "${if (s.isRemoteSc || s.id.startsWith("sc_")) "SoundCloud" else "YouTube"} • ${s.artist}",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                    // Preview play button
+                                    IconButton(
+                                        onClick = {
+                                            onPlayQueue(listOf(s), 0, false, null)
+                                        },
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isThisPlaying) Icons.Filled.GraphicEq else Icons.Filled.PlayArrow,
+                                            contentDescription = null,
+                                            tint = if (isThisCurrent) colors.primary else colors.onSurfaceVariant
+                                        )
+                                    }
+                                    // Add to playlist button
+                                    FilledTonalIconButton(
+                                        enabled = !already,
+                                        onClick = {
                                             scope.launch {
                                                 LorAccountManager.addTrackToPublicPlaylist(targetPl.id, s).onSuccess { updated ->
                                                     selectedPlaylist = updated
@@ -243,43 +359,90 @@ fun YtPublicPlaylistsTab(
                                                     Toast.makeText(context, err.message ?: com.lormusic.app.model.lText("Ошибка", "Error", "Помилка", "Fehler", "Błąd"), Toast.LENGTH_SHORT).show()
                                                 }
                                             }
-                                        }
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SongArtwork(
-                                        seed = s.coverColorSeed,
-                                        albumArtUri = s.albumArtUri,
-                                        songUri = s.uri,
-                                        cornerRadius = 8.dp,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                        Text(
-                                            text = "${if (s.isRemoteSc || s.id.startsWith("sc_")) "SoundCloud" else "YouTube"} • ${s.artist}",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontSize = 11.sp,
-                                            color = colors.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (already) Icons.Filled.Check else Icons.Filled.Add,
+                                            contentDescription = null,
+                                            tint = if (already) colors.primary else colors.onSurface
                                         )
                                     }
-                                    Icon(
-                                        imageVector = if (already) Icons.Filled.Check else Icons.Filled.Add,
-                                        contentDescription = null,
-                                        tint = if (already) colors.primary else colors.onSurfaceVariant
-                                    )
                                 }
                             }
                         }
                     }
+
+                    // Floating top bar with back + search field
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .liquidGlassBubble(CircleShape, searchHaze, enableBlur, useLiquidGlass)
+                                    .clip(CircleShape)
+                                    .clickable { showAddTrackDialog = false },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                IosBackChevron(color = colors.onSurface)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(horizontal = 10.dp)
+                                    .height(44.dp)
+                                    .liquidGlassBubble(RoundedCornerShape(22.dp), searchHaze, enableBlur, useLiquidGlass)
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = betaText("Добавить трек", "Add track", "Додати трек", "Titel hinzufügen", "Dodaj utwór"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = colors.onSurface
+                                )
+                            }
+                            Spacer(Modifier.size(44.dp))
+                        }
+
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(betaText("Поиск песен (YouTube / SoundCloud)...", "Search songs (YouTube / SoundCloud)...", "Пошук пісень (YouTube / SoundCloud)...", "Songs suchen (YouTube / SoundCloud)...", "Szukaj utworów (YouTube / SoundCloud)...")) },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Filled.Search, null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Filled.Close, null)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(22.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.surfaceContainerHigh,
+                                unfocusedContainerColor = colors.surfaceContainerHigh
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAddTrackDialog = false }) { Text(betaText("Готово", "Done", "Готово", "Fertig", "Gotowe")) }
             }
-        )
+            }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -502,6 +665,95 @@ fun YtPublicPlaylistsTab(
         ) {
             val active = selectedPlaylist ?: lastSelectedPlaylist ?: return@LiquidWindow
             val isOwner = LorAccountManager.currentUser?.id == active.ownerId
+            var confirmDeletePublicPl by remember(active.id) { mutableStateOf(false) }
+            var showEditPublicPl by remember(active.id) { mutableStateOf(false) }
+            if (showEditPublicPl) {
+                var editName by remember(active.id, showEditPublicPl) { mutableStateOf(active.name) }
+                var editDesc by remember(active.id, showEditPublicPl) { mutableStateOf(active.description) }
+                var savingEdit by remember { mutableStateOf(false) }
+                BlurredAlertDialog(
+                    onDismissRequest = { if (!savingEdit) showEditPublicPl = false },
+                    title = {
+                        Text(
+                            betaText("Редактировать плейлист", "Edit playlist", "Редагувати плейлист", "Playlist bearbeiten", "Edytuj playlistę"),
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = editName,
+                                onValueChange = { if (it.length <= 60) editName = it },
+                                label = { Text(betaText("Название", "Name", "Назва", "Name", "Nazwa")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = editDesc,
+                                onValueChange = { if (it.length <= 240) editDesc = it },
+                                label = { Text(betaText("Описание", "Description", "Опис", "Beschreibung", "Opis")) },
+                                minLines = 2,
+                                maxLines = 4,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = !savingEdit && editName.trim().isNotBlank(),
+                            onClick = {
+                                savingEdit = true
+                                scope.launch {
+                                    LorAccountManager.updatePublicPlaylist(active.id, editName.trim(), editDesc.trim())
+                                        .onSuccess { updated ->
+                                            selectedPlaylist = updated
+                                            playlists = playlists.map { if (it.id == updated.id) updated else it }
+                                            showEditPublicPl = false
+                                        }
+                                        .onFailure { err ->
+                                            Toast.makeText(context, err.message ?: "Error", Toast.LENGTH_SHORT).show()
+                                        }
+                                    savingEdit = false
+                                }
+                            }
+                        ) {
+                            Text(betaText("Сохранить", "Save", "Зберегти", "Speichern", "Zapisz"), fontWeight = FontWeight.SemiBold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(enabled = !savingEdit, onClick = { showEditPublicPl = false }) {
+                            Text(betaText("Отмена", "Cancel", "Скасувати", "Abbrechen", "Anuluj"))
+                        }
+                    }
+                )
+            }
+            if (confirmDeletePublicPl) {
+                BlurredAlertDialog(
+                    onDismissRequest = { confirmDeletePublicPl = false },
+                    title = { Text(betaText("Удалить публичный плейлист?", "Delete public playlist?", "Видалити публічний плейлист?", "Öffentliche Playlist löschen?", "Usunąć publiczną playlistę?"), fontWeight = FontWeight.Bold) },
+                    text = { Text(betaText("Плейлист «${active.name}» будет удалён для всех пользователей.", "Playlist \"${active.name}\" will be deleted for all users.", "Плейлист «${active.name}» буде видалено для всіх користувачів.", "Playlist „${active.name}“ wird für alle Benutzer gelöscht.", "Playlista „${active.name}” zostanie usunięta dla wszystkich użytkowników.")) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmDeletePublicPl = false
+                            scope.launch {
+                                if (LorAccountManager.deletePublicPlaylist(active.id)) {
+                                    playlists = playlists.filterNot { it.id == active.id }
+                                    selectedPlaylist = null
+                                }
+                            }
+                        }) {
+                            Text(betaText("Удалить", "Delete", "Видалити", "Löschen", "Usuń"), color = colors.error, fontWeight = FontWeight.SemiBold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmDeletePublicPl = false }) {
+                            Text(betaText("Отмена", "Cancel", "Скасувати", "Abbrechen", "Anuluj"))
+                        }
+                    }
+                )
+            }
             val strings = LocalStrings.current
             val detailHaze = remember { HazeState() }
             val detailListState = rememberLazyListState()
@@ -738,21 +990,20 @@ fun YtPublicPlaylistsTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
+                                onClick = { showEditPublicPl = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
                                 onClick = { showAddTrackDialog = true },
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = null, tint = colors.onSurface)
                             }
                             IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        if (LorAccountManager.deletePublicPlaylist(active.id)) {
-                                            playlists = playlists.filterNot { it.id == active.id }
-                                            selectedPlaylist = null
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.size(38.dp)
+                                onClick = { confirmDeletePublicPl = true },
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = colors.error)
                             }

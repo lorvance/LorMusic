@@ -1,5 +1,8 @@
 package com.lormusic.app.ui.screens
 
+import com.lormusic.app.ui.components.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop as playerLayerBackdrop
+
 import com.lormusic.app.model.lText
 
 import androidx.compose.animation.AnimatedVisibility
@@ -187,12 +190,21 @@ fun LorUserAvatar(
     modifier: Modifier = Modifier
 ) {
     if (user != null && user.avatarUrl.isNotBlank()) {
-        RemoteUrlImage(
-            url = user.avatarUrl,
-            contentDescription = user.displayName,
-            contentScale = ContentScale.Crop,
-            modifier = modifier.size(size).clip(CircleShape)
-        )
+        val lower = user.avatarUrl.lowercase()
+        val isAnimated = lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".gif")
+        if (isAnimated) {
+            LorBannerMediaView(
+                bannerUrl = user.avatarUrl,
+                modifier = modifier.size(size).clip(CircleShape)
+            )
+        } else {
+            RemoteUrlImage(
+                url = user.avatarUrl,
+                contentDescription = user.displayName,
+                contentScale = ContentScale.Crop,
+                modifier = modifier.size(size).clip(CircleShape)
+            )
+        }
     } else {
         IdenticonAvatar(
             identiconId = user?.identiconId ?: 1,
@@ -1377,7 +1389,11 @@ fun LorProfileEditScreen(
     var username by remember(user?.id) { mutableStateOf(user?.username.orEmpty()) }
     var bio by remember(user?.id) { mutableStateOf(user?.bio.orEmpty()) }
     var nickColorStart by remember(user?.id, user?.nickColorStart) { mutableStateOf(user?.nickColorStart.orEmpty()) }
+    var nickColorMid by remember(user?.id, user?.nickColorMid) { mutableStateOf(user?.nickColorMid.orEmpty()) }
     var nickColorEnd by remember(user?.id, user?.nickColorEnd) { mutableStateOf(user?.nickColorEnd.orEmpty()) }
+    var avatarExt by remember { mutableStateOf("") }
+    var showAvatarMediaPicker by remember { mutableStateOf(false) }
+    var showBannerMediaPicker by remember { mutableStateOf(false) }
     var selectedIdenticon by remember(user?.id) { mutableIntStateOf((user?.identiconId ?: 1).coerceIn(1, 6)) }
     var avatarBytes by remember { mutableStateOf<ByteArray?>(null) }
     var avatarBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -1407,68 +1423,132 @@ fun LorProfileEditScreen(
         }
     }
 
-    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            scope.launch(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { ins ->
-                        val bmp = android.graphics.BitmapFactory.decodeStream(ins) ?: return@use
-                        withContext(Dispatchers.Main) { pendingCropAvatar = bmp }
+    fun handleAvatarUri(uri: android.net.Uri) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                val allowAnim = user?.hasVideoAvatar == true
+                when {
+                    allowAnim && mime.startsWith("video/") -> {
+                        withContext(Dispatchers.Main) {
+                            isError = false
+                            statusText = lText("Обработка видео-аватара (до 30 сек)...", "Processing video avatar (up to 30s)...", "Обробка відео-аватара (до 30 сек)...", "Video-Avatar wird verarbeitet (bis 30 Sek.)...", "Przetwarzanie awatara wideo (do 30 s)...")
+                        }
+                        val trimmed = trimVideoTo30Seconds(context, uri)
+                        withContext(Dispatchers.Main) {
+                            if (trimmed != null) {
+                                avatarBitmap = null
+                                avatarBytes = trimmed
+                                avatarExt = "mp4"
+                                clearAvatar = false
+                                statusText = lText("Видео-аватар готов, нажмите «Сохранить изменения»", "Video avatar ready, tap Save changes", "Відео-аватар готовий, натисніть «Зберегти зміни»", "Video-Avatar bereit, tippe auf Änderungen speichern", "Awatar wideo gotowy, kliknij Zapisz zmiany")
+                            } else {
+                                isError = true
+                                statusText = lText("Не удалось обработать видео (макс. 15 МБ)", "Failed to process video (max 15 MB)", "Не вдалося обробити відео (макс. 15 МБ)", "Video konnte nicht verarbeitet werden (max. 15 MB)", "Nie udało się przetworzyć wideo (maks. 15 MB)")
+                            }
+                        }
+                    }
+                    allowAnim && mime == "image/gif" -> {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        withContext(Dispatchers.Main) {
+                            if (bytes != null && bytes.size <= 15_500_000) {
+                                avatarBitmap = null
+                                avatarBytes = bytes
+                                avatarExt = "gif"
+                                clearAvatar = false
+                                isError = false
+                                statusText = lText("GIF-аватар выбран", "GIF avatar selected", "GIF-аватар вибрано", "GIF-Avatar ausgewählt", "Wybrano awatar GIF")
+                            } else {
+                                isError = true
+                                statusText = lText("GIF слишком большой (макс. 15 МБ)", "GIF is too large (max 15 MB)", "GIF занадто великий (макс. 15 МБ)", "GIF ist zu groß (max. 15 MB)", "GIF jest za duży (maks. 15 MB)")
+                            }
+                        }
+                    }
+                    else -> {
+                        context.contentResolver.openInputStream(uri)?.use { ins ->
+                            val bmp = android.graphics.BitmapFactory.decodeStream(ins) ?: return@use
+                            withContext(Dispatchers.Main) {
+                                avatarExt = "jpg"
+                                pendingCropAvatar = bmp
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    val pickBanner = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch(Dispatchers.IO) {
-                runCatching {
-                    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
-                    when {
-                        mime.startsWith("video/") -> {
-                            withContext(Dispatchers.Main) {
+    fun handleBannerUri(uri: android.net.Uri) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                when {
+                    mime.startsWith("video/") -> {
+                        withContext(Dispatchers.Main) {
+                            isError = false
+                            statusText = lText("Обработка видео (до 30 сек)...", "Processing video (up to 30s)...", "Обробка відео (до 30 сек)...", "Video wird verarbeitet (bis 30 Sek.)...", "Przetwarzanie wideo (do 30 s)...")
+                        }
+                        val trimmed = trimVideoTo30Seconds(context, uri)
+                        withContext(Dispatchers.Main) {
+                            if (trimmed != null) {
+                                bannerBitmap = null
+                                bannerBytes = trimmed
+                                bannerExt = "mp4"
+                                statusText = lText("Видео-баннер готов, нажмите «Сохранить изменения»", "Video banner ready, tap Save changes", "Відео-банер готовий, натисніть «Зберегти зміни»", "Video-Banner bereit, tippe auf Änderungen speichern", "Baner wideo gotowy, kliknij Zapisz zmiany")
+                            } else {
+                                isError = true
+                                statusText = lText("Не удалось обработать видео (макс. 15 МБ)", "Failed to process video (max 15 MB)", "Не вдалося обробити відео (макс. 15 МБ)", "Video konnte nicht verarbeitet werden (max. 15 MB)", "Nie udało się przetworzyć wideo (maks. 15 MB)")
+                            }
+                        }
+                    }
+                    mime == "image/gif" -> {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        withContext(Dispatchers.Main) {
+                            if (bytes != null && bytes.size <= 15_500_000) {
+                                bannerBitmap = null
+                                bannerBytes = bytes
+                                bannerExt = "gif"
                                 isError = false
-                                statusText = lText("Обработка видео (до 30 сек)...", "Processing video (up to 30s)...", "Обробка відео (до 30 сек)...", "Video wird verarbeitet (bis 30 Sek.)...", "Przetwarzanie wideo (do 30 s)...")
-                            }
-                            val trimmed = trimVideoTo30Seconds(context, uri)
-                            withContext(Dispatchers.Main) {
-                                if (trimmed != null) {
-                                    bannerBitmap = null
-                                    bannerBytes = trimmed
-                                    bannerExt = "mp4"
-                                    statusText = lText("Видео-баннер готов, нажмите «Сохранить изменения»", "Video banner ready, tap Save changes", "Відео-банер готовий, натисніть «Зберегти зміни»", "Video-Banner bereit, tippe auf Änderungen speichern", "Baner wideo gotowy, kliknij Zapisz zmiany")
-                                } else {
-                                    isError = true
-                                    statusText = lText("Не удалось обработать видео (макс. 15 МБ)", "Failed to process video (max 15 MB)", "Не вдалося обробити відео (макс. 15 МБ)", "Video konnte nicht verarbeitet werden (max. 15 MB)", "Nie udało się przetworzyć wideo (maks. 15 MB)")
-                                }
+                                statusText = lText("GIF-баннер выбран", "GIF banner selected", "GIF-банер вибрано", "GIF-Banner ausgewählt", "Wybrano baner GIF")
+                            } else {
+                                isError = true
+                                statusText = lText("GIF слишком большой (макс. 15 МБ)", "GIF is too large (max 15 MB)", "GIF занадто великий (макс. 15 МБ)", "GIF ist zu groß (max. 15 MB)", "GIF jest za duży (maks. 15 MB)")
                             }
                         }
-                        mime == "image/gif" -> {
-                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            withContext(Dispatchers.Main) {
-                                if (bytes != null && bytes.size <= 15_500_000) {
-                                    bannerBitmap = null
-                                    bannerBytes = bytes
-                                    bannerExt = "gif"
-                                    isError = false
-                                    statusText = lText("GIF-баннер выбран", "GIF banner selected", "GIF-банер вибрано", "GIF-Banner ausgewählt", "Wybrano baner GIF")
-                                } else {
-                                    isError = true
-                                    statusText = lText("GIF слишком большой (макс. 15 МБ)", "GIF is too large (max 15 MB)", "GIF занадто великий (макс. 15 МБ)", "GIF ist zu groß (max. 15 MB)", "GIF jest za duży (maks. 15 MB)")
-                                }
-                            }
-                        }
-                        else -> {
-                            context.contentResolver.openInputStream(uri)?.use { ins ->
-                                val bmp = android.graphics.BitmapFactory.decodeStream(ins) ?: return@use
-                                withContext(Dispatchers.Main) { pendingCropBanner = bmp }
-                            }
+                    }
+                    else -> {
+                        context.contentResolver.openInputStream(uri)?.use { ins ->
+                            val bmp = android.graphics.BitmapFactory.decodeStream(ins) ?: return@use
+                            withContext(Dispatchers.Main) { pendingCropBanner = bmp }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showAvatarMediaPicker) {
+        com.lormusic.app.ImagePicker(
+            language = lText("ru", "en", "uk", "de", "pl"),
+            allowVideo = user?.hasVideoAvatar == true,
+            close = { showAvatarMediaPicker = false },
+            choose = { uri, _ ->
+                showAvatarMediaPicker = false
+                handleAvatarUri(uri)
+            }
+        )
+    }
+
+    if (showBannerMediaPicker) {
+        com.lormusic.app.ImagePicker(
+            language = lText("ru", "en", "uk", "de", "pl"),
+            allowVideo = true,
+            close = { showBannerMediaPicker = false },
+            choose = { uri, _ ->
+                showBannerMediaPicker = false
+                handleBannerUri(uri)
+            }
+        )
     }
 
     pendingCropAvatar?.let { srcBmp ->
@@ -1515,13 +1595,34 @@ fun LorProfileEditScreen(
         )
     }
 
+    val editorDialogHost = remember { com.lormusic.app.ui.components.DialogOverlayHost() }
+    val editorModernBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    val editorGlassBackdrops = remember(editorModernBackdrop) {
+        val source = com.lormusic.app.ui.components.NtBackdropAdapter(editorModernBackdrop)
+        io.github.ntvien.liquidglass.GlassBackdrops(source, source, samplesContent = true)
+    }
+    val editorAppBackdrop = com.lormusic.app.ui.components.backdrop.backdrops.rememberLayerBackdrop(onDraw = {
+        drawRect(colors.background)
+        drawContent()
+    })
+
+    CompositionLocalProvider(
+        com.lormusic.app.ui.components.LocalDialogOverlayHost provides editorDialogHost,
+        com.lormusic.app.ui.components.LocalAppHazeState provides haze,
+        com.lormusic.app.ui.components.LocalAppBackdrop provides editorAppBackdrop,
+        com.lormusic.app.ui.components.LocalModernBackdrop provides editorModernBackdrop,
+        io.github.ntvien.liquidglass.LocalGlassBackdrops provides editorGlassBackdrops
+    ) {
     if (showColorPicker) {
         NicknameColorPickerDialog(
             displayName = nickname.ifBlank { user?.displayName ?: "LorMusic" },
             initialStart = nickColorStart,
+            initialMid = nickColorMid,
             initialEnd = nickColorEnd,
-            onApply = { c1, c2 ->
+            allowTripleAndRgb = user?.hasTripleNick == true,
+            onApply = { c1, cMid, c2 ->
                 nickColorStart = c1
+                nickColorMid = cMid
                 nickColorEnd = c2
                 showColorPicker = false
                 scope.launch {
@@ -1532,6 +1633,7 @@ fun LorProfileEditScreen(
                         bio = bio.trim(),
                         identiconId = selectedIdenticon,
                         nickColorStart = c1,
+                        nickColorMid = cMid,
                         nickColorEnd = c2
                     ).onSuccess {
                         isError = false
@@ -1608,7 +1710,6 @@ fun LorProfileEditScreen(
         )
     }
 
-    com.lormusic.app.ui.components.ModernGlassProviders {
     Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1617,6 +1718,11 @@ fun LorProfileEditScreen(
                     .fillMaxSize()
                     .background(com.lormusic.app.ui.components.profileBackgroundBrush(profileBgStart, profileBgEnd, colors.background))
                     .hazeSource(haze)
+                    .then(
+                        if (useLiquidGlass && com.lormusic.app.ui.components.isLiquidGlassSupported()) {
+                            Modifier.layerBackdrop(editorAppBackdrop).playerLayerBackdrop(editorModernBackdrop)
+                        } else Modifier
+                    )
                     .navigationBarsPadding()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
@@ -1644,7 +1750,7 @@ fun LorProfileEditScreen(
                                             )
                                         )
                                     )
-                                    .clickable { pickBanner.launch(arrayOf("image/*", "video/*")) },
+                                    .clickable { showBannerMediaPicker = true },
                                 contentAlignment = Alignment.Center
                             ) {
                                 val hasBannerMedia = bannerBitmap != null || bannerBytes != null || !user?.bannerUrl.isNullOrBlank()
@@ -1687,10 +1793,16 @@ fun LorProfileEditScreen(
                                     .background(colors.surfaceContainerLow)
                                     .padding(4.dp)
                                     .clip(CircleShape)
-                                    .clickable { pickAvatar.launch("image/*") },
+                                    .clickable { showAvatarMediaPicker = true },
                                 contentAlignment = Alignment.Center
                             ) {
                                 when {
+                                    avatarBytes != null && avatarExt in listOf("mp4", "webm", "gif") -> LorBannerMediaView(
+                                        bannerUrl = "",
+                                        localMediaBytes = avatarBytes,
+                                        localMediaExt = avatarExt,
+                                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                    )
                                     avatarBitmap != null -> Image(
                                         bitmap = avatarBitmap!!.asImageBitmap(),
                                         contentDescription = null,
@@ -1721,6 +1833,7 @@ fun LorProfileEditScreen(
                             ColoredNicknameText(
                                 name = nickname.ifBlank { user?.displayName ?: "LorMusic" },
                                 colorStart = nickColorStart,
+                                colorMid = nickColorMid,
                                 colorEnd = nickColorEnd,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
@@ -1873,7 +1986,42 @@ fun LorProfileEditScreen(
                                 Text(lText("ID пользователя: #${user.publicId}", "User ID: #${user.publicId}", "ID користувача: #${user.publicId}", "Benutzer-ID: #${user.publicId}", "ID użytkownika: #${user.publicId}"), color = colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             }
                             if (user.email.isNotBlank()) {
-                                Text("Email: ${user.email}", color = colors.onSurface, fontSize = 13.sp)
+                                var showFullEmail by remember(user.id) { mutableStateOf(false) }
+                                val maskedEmail = remember(user.email) {
+                                    val at = user.email.indexOf('@')
+                                    if (at <= 0) user.email else {
+                                        val local = user.email.substring(0, at)
+                                        val domain = user.email.substring(at)
+                                        when {
+                                            local.length <= 2 -> "•".repeat(local.length) + domain
+                                            local.length <= 5 -> local.take(1) + "•".repeat(local.length - 2) + local.takeLast(1) + domain
+                                            else -> local.take(2) + "•".repeat(local.length - 5) + local.takeLast(3) + domain
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Email: ${if (showFullEmail) user.email else maskedEmail}",
+                                        color = colors.onSurface,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { showFullEmail = !showFullEmail },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showFullEmail) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                             val providers = buildList {
                                 if (user.hasGoogle) add("Google")
@@ -1966,10 +2114,12 @@ fun LorProfileEditScreen(
                                 bio = bio.trim(),
                                 identiconId = selectedIdenticon,
                                 avatarBytes = avatarBytes,
+                                avatarExt = avatarExt,
                                 bannerBytes = bannerBytes,
                                 bannerExt = bannerExt,
                                 clearAvatar = clearAvatar,
                                 nickColorStart = nickColorStart,
+                                nickColorMid = nickColorMid,
                                 nickColorEnd = nickColorEnd,
                                 profileBgStart = profileBgStart,
                                 profileBgEnd = profileBgEnd
@@ -2156,6 +2306,7 @@ fun LorProfileEditScreen(
                     }
                 }
             }
+            com.lormusic.app.ui.components.DialogOverlayHostRenderer(editorDialogHost)
         }
     }
     }
@@ -2286,70 +2437,128 @@ fun LorDevicesScreen(
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp)
                     )
                 } else {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = colors.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            sessions.forEachIndexed { idx, sess ->
-                                val fmtDate = remember(sess.lastActive) {
-                                    if (sess.lastActive <= 0L) "" else java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
-                                        .format(java.util.Date(sess.lastActive * 1000L))
+                    val currentSession = sessions.firstOrNull { it.isCurrent }
+                    val otherSessions = sessions.filterNot { it.isCurrent }
+                    val signOutLabel = com.lormusic.app.model.betaText("Выйти", "Sign out", "Вийти", "Abmelden", "Wyloguj")
+                    val onlinePrefix = lText("в сети", "online", "у мережі", "online", "online")
+
+                    @Composable
+                    fun DeviceSessionRow(sess: com.lormusic.app.data.LorDeviceSession) {
+                        val fmtDate = remember(sess.lastActive) {
+                            if (sess.lastActive <= 0L) "" else java.text.SimpleDateFormat("dd.MM.yy HH:mm", java.util.Locale.getDefault())
+                                .format(java.util.Date(sess.lastActive * 1000L))
+                        }
+                        val isDesktop = isDesktopDeviceName(sess.deviceName)
+                        val clientText = sess.appClient.ifBlank {
+                            if (sess.isCurrent) "LorMusic ${com.lormusic.app.BuildConfig.VERSION_NAME}"
+                            else if (isDesktop) "LorMusic Desktop"
+                            else "LorMusic"
+                        }
+                        var rowMenuOpen by remember(sess.sessionId) { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sess.isCurrent) colors.primaryContainer else colors.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isDesktop) Icons.Filled.Laptop else Icons.Filled.Smartphone,
+                                    contentDescription = null,
+                                    tint = if (sess.isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(sess.deviceName, fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (fmtDate.isNotBlank()) {
+                                    Text("$onlinePrefix: $fmtDate", fontSize = 12.sp, color = colors.onSurfaceVariant)
                                 }
-                                val isDesktop = isDesktopDeviceName(sess.deviceName)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(CircleShape)
-                                            .background(if (sess.isCurrent) colors.primaryContainer else colors.surfaceContainerHigh),
-                                        contentAlignment = Alignment.Center
+                                Text(clientText, fontSize = 12.sp, color = colors.primary.copy(alpha = 0.88f), fontWeight = FontWeight.Medium)
+                            }
+                            Box {
+                                if (useLiquidGlass && !com.lormusic.app.ui.components.LocalPureMaterialYou.current && com.lormusic.app.ui.components.isLiquidGlassSupported()) {
+                                    io.github.ntvien.liquidglass.component.LiquidMenuButton(
+                                        items = listOf(
+                                            io.github.ntvien.liquidglass.component.LiquidMenuItem(signOutLabel, Icons.Filled.Logout) {
+                                                pendingRevoke = sess
+                                            }
+                                        ),
+                                        contentDescription = signOutLabel,
+                                        modifier = Modifier.size(38.dp),
+                                        drawTriggerGlass = false
                                     ) {
-                                        Icon(
-                                            imageVector = if (isDesktop) Icons.Filled.Laptop else Icons.Filled.Smartphone,
-                                            contentDescription = null,
-                                            tint = if (sess.isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
+                                        Icon(Icons.Filled.MoreVert, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                    }
+                                } else {
+                                    IconButton(onClick = { rowMenuOpen = true }, modifier = Modifier.size(38.dp)) {
+                                        Icon(Icons.Filled.MoreVert, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                    }
+                                    DropdownMenu(expanded = rowMenuOpen, onDismissRequest = { rowMenuOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text(signOutLabel, color = colors.error) },
+                                            leadingIcon = { Icon(Icons.Filled.Logout, null, tint = colors.error) },
+                                            onClick = {
+                                                rowMenuOpen = false
+                                                pendingRevoke = sess
+                                            }
                                         )
                                     }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(sess.deviceName, fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1)
-                                            if (sess.isCurrent) {
-                                                Surface(shape = RoundedCornerShape(8.dp), color = colors.primaryContainer) {
-                                                    Text(
-                                                        lText("Это устройство", "This device", "Цей пристрій", "Dieses Gerät", "To urządzenie"),
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = colors.onPrimaryContainer,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (fmtDate.isNotBlank()) {
-                                            Text(lText("Активность: $fmtDate", "Active: $fmtDate", "Активність: $fmtDate", "Aktiv: $fmtDate", "Aktywność: $fmtDate"), fontSize = 12.sp, color = colors.onSurfaceVariant)
-                                        }
-                                    }
-                                    TextButton(onClick = { pendingRevoke = sess }) {
-                                        Text(com.lormusic.app.model.betaText("Выйти", "Sign out", "Вийти", "Abmelden", "Wyloguj"), color = colors.error, fontSize = 13.sp)
-                                    }
-                                }
-                                if (idx < sessions.lastIndex) {
-                                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 16.dp))
                                 }
                             }
                         }
                     }
 
-                    if (sessions.count { !it.isCurrent } > 0) {
+                    if (currentSession != null) {
+                        Text(
+                            text = lText("Это устройство", "This device", "Цей пристрій", "Dieses Gerät", "To urządzenie"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = colors.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            DeviceSessionRow(currentSession)
+                        }
+                    }
+
+                    if (otherSessions.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = lText("Другие устройства", "Other devices", "Інші пристрої", "Andere Geräte", "Inne urządzenia"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = colors.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                otherSessions.forEachIndexed { idx, sess ->
+                                    DeviceSessionRow(sess)
+                                    if (idx < otherSessions.lastIndex) {
+                                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (otherSessions.isNotEmpty()) {
                         FilledTonalButton(
                             onClick = { confirmRevokeAll = true },
                             shape = RoundedCornerShape(24.dp),
@@ -2584,12 +2793,20 @@ fun LorPublicProfileScreen(
                                         .padding(4.dp)
                                 ) {
                                     if (u.avatarUrl.isNotBlank()) {
-                                        RemoteUrlImage(
-                                            url = u.avatarUrl,
-                                            contentDescription = u.displayName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                        )
+                                        val avLow = u.avatarUrl.lowercase()
+                                        if (avLow.endsWith(".mp4") || avLow.endsWith(".webm") || avLow.endsWith(".gif")) {
+                                            LorBannerMediaView(
+                                                bannerUrl = u.avatarUrl,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                            )
+                                        } else {
+                                            RemoteUrlImage(
+                                                url = u.avatarUrl,
+                                                contentDescription = u.displayName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                            )
+                                        }
                                     } else {
                                         IdenticonAvatar(identiconId = u.identiconId, size = 84.dp)
                                     }
@@ -2604,6 +2821,7 @@ fun LorPublicProfileScreen(
                                 ColoredNicknameText(
                                     name = u.displayName,
                                     colorStart = u.nickColorStart,
+                                    colorMid = u.nickColorMid,
                                     colorEnd = u.nickColorEnd,
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold

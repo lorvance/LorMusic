@@ -14,7 +14,7 @@ import com.lormusic.app.model.AppAccentColor
 fun LorMusicTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
-    accentColor: AppAccentColor = AppAccentColor.PIXEL_BLUE,
+    accentColor: AppAccentColor = AppAccentColor.MONOCHROME,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current

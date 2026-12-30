@@ -91,6 +91,7 @@ fun LiquidWindow(
     onBack: () -> Unit,
     originCorner: Dp = 22.dp,
     shrink: Boolean = false,
+    softClose: Boolean = false,
     cover: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -132,7 +133,7 @@ fun LiquidWindow(
         @Composable
         fun Modifier.bent() = jellyWarp({ state.settled }, { progress.value },
             { size -> box(size, this).let { Rect(it.left, it.top, it.right, it.bottom) } }, { origin?.translate(-place) })
-        if (!state.settled) Box(Modifier.fillMaxSize().bent()) {
+        if (!state.settled && !(shrink && cover == null)) Box(Modifier.fillMaxSize().bent()) {
             val shape = remember {
                 RoundedCornerShape(object : CornerSize {
                     override fun toPx(shapeSize: Size, density: Density) = corner(density).coerceAtMost(shapeSize.minDimension / 2f)
@@ -149,7 +150,14 @@ fun LiquidWindow(
                     .then(if (glass) Modifier.sceneLiquidGlass(
                         headerGlassStyle(true, dock = true).copy(blur = 18.dp, lensHeight = 30.dp, lensAmount = 80.dp), shape)
                         // The element may be see-through, so a slab without glass appears under it little by little.
-                        else Modifier.clip(shape).drawBehind { drawRect(background, alpha = if (shrink) smooth(0f, .2f, progress.value) else 1f) })
+                        else Modifier.clip(shape).drawBehind {
+                            val slabAlpha = when {
+                                softClose && !open -> smooth(.22f, .72f, progress.value)
+                                shrink -> smooth(0f, .2f, progress.value)
+                                else -> 1f
+                            }
+                            drawRect(background, alpha = slabAlpha)
+                        })
             ) {
                 cover?.let {
                     Box(Modifier.fillMaxSize().clip(shape).dissolve { 1f - smooth(0f, .38f, progress.value) }) { it() }
@@ -165,7 +173,13 @@ fun LiquidWindow(
                     shape = SlabShape(box(size, this), corner(this))
                     clip = true
                 }
-                .dissolve { if (state.settled) 1f else if (shrink) smooth(.1f, .45f, progress.value) else smooth(.3f, .74f, progress.value) }
+                .dissolve {
+                    if (state.settled) 1f
+                    else if (softClose && !open) smooth(.08f, .36f, progress.value)
+                    else if (shrink && cover == null) smooth(.04f, .28f, progress.value)
+                    else if (shrink) smooth(.1f, .45f, progress.value)
+                    else smooth(.3f, .74f, progress.value)
+                }
         ) {
             Box(
                 Modifier
@@ -218,4 +232,10 @@ internal fun GestureBack(enabled: Boolean, onProgress: suspend (Float) -> Unit, 
 fun Modifier.beneath(window: LiquidWindowState): Modifier = layout { measurable, constraints ->
     val page = measurable.measure(constraints)
     layout(page.width, page.height) { if (!window.settled) page.place(0, 0) }
+}
+
+/** Keeps state of a screen behind any settled fullscreen overlay without drawing or touching it. */
+fun Modifier.beneathFullscreen(covered: Boolean): Modifier = layout { measurable, constraints ->
+    val page = measurable.measure(constraints)
+    layout(page.width, page.height) { if (!covered) page.place(0, 0) }
 }

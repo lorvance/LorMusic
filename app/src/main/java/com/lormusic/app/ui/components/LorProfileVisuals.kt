@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -350,11 +352,17 @@ fun ColoredNicknameText(
     fontWeight: FontWeight = FontWeight.SemiBold,
     defaultColor: Color = MaterialTheme.colorScheme.onSurface,
     maxLines: Int = 1,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    colorMid: String = ""
 ) {
     val c1 = parseHexColorOrNull(colorStart)
+    val cMid = parseHexColorOrNull(colorMid)
     val c2 = parseHexColorOrNull(colorEnd)
     val finalStyle = when {
+        c1 != null && cMid != null && c2 != null -> style.copy(
+            fontWeight = fontWeight,
+            brush = Brush.horizontalGradient(listOf(c1, cMid, c2))
+        )
         c1 != null && c2 != null -> style.copy(
             fontWeight = fontWeight,
             brush = Brush.horizontalGradient(listOf(c1, c2))
@@ -388,26 +396,35 @@ fun NicknameColorPickerDialog(
     displayName: String,
     initialStart: String,
     initialEnd: String,
-    onApply: (String, String) -> Unit,
+    initialMid: String = "",
+    allowTripleAndRgb: Boolean = false,
+    onApply: (String, String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val initialMode = when {
+        allowTripleAndRgb && initialStart.isNotBlank() && initialMid.isNotBlank() && initialEnd.isNotBlank() -> 3
         initialStart.isNotBlank() && initialEnd.isNotBlank() -> 2
         initialStart.isNotBlank() -> 1
         else -> 0
     }
     var mode by remember { mutableIntStateOf(initialMode) }
     var color1 by remember { mutableStateOf(initialStart.ifBlank { "#7BB5F9" }) }
+    var colorMid by remember { mutableStateOf(initialMid.ifBlank { "#E879F9" }) }
     var color2 by remember { mutableStateOf(initialEnd.ifBlank { "#F26B8A" }) }
+    var activeSlot by remember { mutableIntStateOf(0) }
 
     val previewStart = if (mode == 0) "" else color1
-    val previewEnd = if (mode == 2) color2 else ""
+    val previewMid = if (mode == 3) colorMid else ""
+    val previewEnd = if (mode >= 2) color2 else ""
 
     BlurredAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(com.lormusic.app.model.betaText("Цветной никнейм", "Colored nickname", "Кольоровий нікнейм", "Farbiger Spitzname", "Kolorowy nick"), fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -420,6 +437,7 @@ fun NicknameColorPickerDialog(
                         ColoredNicknameText(
                             name = displayName.ifBlank { "LorMusic" },
                             colorStart = previewStart,
+                            colorMid = previewMid,
                             colorEnd = previewEnd,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
@@ -427,49 +445,166 @@ fun NicknameColorPickerDialog(
                     }
                 }
 
+                val modes = buildList {
+                    add(com.lormusic.app.model.betaText("Обычный", "Default", "Звичайний", "Standard", "Zwykły"))
+                    add(com.lormusic.app.model.betaText("Цвет", "Color", "Колір", "Farbe", "Kolor"))
+                    add(com.lormusic.app.model.betaText("2 цвета", "2 colors", "2 кольори", "2 Farben", "2 kolory"))
+                    if (allowTripleAndRgb) {
+                        add(com.lormusic.app.model.betaText("3 цвета", "3 colors", "3 кольори", "3 Farben", "3 kolory"))
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    listOf(
-                        com.lormusic.app.model.betaText("Обычный", "Default", "Звичайний", "Standard", "Zwykły"),
-                        com.lormusic.app.model.betaText("Цвет", "Color", "Колір", "Farbe", "Kolor"),
-                        com.lormusic.app.model.betaText("Градиент", "Gradient", "Градієнт", "Verlauf", "Gradient")
-                    ).forEachIndexed { idx, label ->
+                    modes.forEachIndexed { idx, label ->
                         FilterChip(
                             selected = mode == idx,
-                            onClick = { mode = idx },
-                            label = { Text(label, fontSize = 12.sp) },
+                            onClick = {
+                                mode = idx
+                                if (activeSlot >= idx) activeSlot = 0
+                            },
+                            label = { Text(label, fontSize = 11.sp, maxLines = 1) },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
                 if (mode >= 1) {
-                    Text(
-                        text = if (mode == 2) com.lormusic.app.model.lText("Первый цвет", "First color", "Перший колір", "Erste Farbe", "Pierwszy kolor") else com.lormusic.app.model.lText("Цвет никнейма", "Nickname color", "Колір нікнейму", "Nickname-Farbe", "Kolor pseudonimu"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    PaletteRow(selectedHex = color1, onSelect = { color1 = it })
-                }
-                if (mode == 2) {
-                    Text(
-                        text = com.lormusic.app.model.betaText("Второй цвет", "Second color", "Другий колір", "Zweite Farbe", "Drugi kolor"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    PaletteRow(selectedHex = color2, onSelect = { color2 = it })
+                    if (allowTripleAndRgb) {
+                        // Slot selector when mode >= 2
+                        if (mode >= 2) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val slotCount = if (mode == 3) 3 else 2
+                                val slotColors = if (mode == 3) listOf(color1, colorMid, color2) else listOf(color1, color2)
+                                val slotLabels = if (mode == 3) {
+                                    listOf("1", "2", "3")
+                                } else {
+                                    listOf(
+                                        com.lormusic.app.model.lText("Первый", "First", "Перший", "Erste", "Pierwszy"),
+                                        com.lormusic.app.model.lText("Второй", "Second", "Другий", "Zweite", "Drugi")
+                                    )
+                                }
+                                repeat(slotCount) { idx ->
+                                    val c = parseHexColorOrNull(slotColors[idx]) ?: Color.White
+                                    FilterChip(
+                                        selected = activeSlot == idx,
+                                        onClick = { activeSlot = idx },
+                                        leadingIcon = {
+                                            Box(Modifier.size(14.dp).clip(CircleShape).background(c))
+                                        },
+                                        label = { Text(slotLabels[idx], fontSize = 11.sp, maxLines = 1) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        } else {
+                            activeSlot = 0
+                        }
+
+                        val curHex = when {
+                            mode == 3 && activeSlot == 1 -> colorMid
+                            (mode == 2 && activeSlot == 1) || (mode == 3 && activeSlot == 2) -> color2
+                            else -> color1
+                        }
+                        fun updateActiveHex(hex: String) {
+                            when {
+                                mode == 3 && activeSlot == 1 -> colorMid = hex
+                                (mode == 2 && activeSlot == 1) || (mode == 3 && activeSlot == 2) -> color2 = hex
+                                else -> color1 = hex
+                            }
+                        }
+
+                        val (rVal, gVal, bVal) = hexToRgb(curHex, Triple(123, 181, 249))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "RGB · $curHex",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColorOrNull(curHex) ?: Color.White)
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("R", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF6B6B), modifier = Modifier.width(18.dp))
+                                Slider(
+                                    value = rVal.toFloat(),
+                                    onValueChange = { updateActiveHex(colorToHex(it.toInt(), gVal, bVal)) },
+                                    valueRange = 0f..255f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("G", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF51CF66), modifier = Modifier.width(18.dp))
+                                Slider(
+                                    value = gVal.toFloat(),
+                                    onValueChange = { updateActiveHex(colorToHex(rVal, it.toInt(), bVal)) },
+                                    valueRange = 0f..255f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("B", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF5C7CFA), modifier = Modifier.width(18.dp))
+                                Slider(
+                                    value = bVal.toFloat(),
+                                    onValueChange = { updateActiveHex(colorToHex(rVal, gVal, it.toInt())) },
+                                    valueRange = 0f..255f,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        PaletteRow(selectedHex = curHex, onSelect = { updateActiveHex(it) })
+                    } else {
+                        Text(
+                            text = if (mode == 2) com.lormusic.app.model.lText("Первый цвет", "First color", "Перший колір", "Erste Farbe", "Pierwszy kolor") else com.lormusic.app.model.lText("Цвет никнейма", "Nickname color", "Колір нікнейму", "Nickname-Farbe", "Kolor pseudonimu"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        PaletteRow(selectedHex = color1, onSelect = { color1 = it })
+                        if (mode == 2) {
+                            Text(
+                                text = com.lormusic.app.model.betaText("Второй цвет", "Second color", "Другий колір", "Zweite Farbe", "Drugi kolor"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            PaletteRow(selectedHex = color2, onSelect = { color2 = it })
+                        }
+                        Text(
+                            text = com.lormusic.app.model.betaText(
+                                "3-цветный градиент и полная RGB-палитра открываются за 20 побед в шашках",
+                                "3-color gradient & full RGB palette unlock at 20 wins in Checkers",
+                                "3-колірний градієнт і повна RGB-палітра відкриваються за 20 перемог у шашках",
+                                "3-Farben-Verlauf & volle RGB-Palette ab 20 Dame-Siegen",
+                                "3-kolorowy gradient i pełna paleta RGB od 20 wygranych w warcabach"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onApply(previewStart, previewEnd) }) {
+            TextButton(onClick = { onApply(previewStart, previewMid, previewEnd) }) {
                 Text(com.lormusic.app.model.betaText("Применить", "Apply", "Застосувати", "Anwenden", "Zastosuj"), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(com.lormusic.app.model.betaText(com.lormusic.app.model.betaText("Отмена", "Cancel", "Скасувати", "Abbrechen", "Anuluj"), "Cancel", "Скасувати", "Abbrechen", "Anuluj")) }
+            TextButton(onClick = onDismiss) { Text(com.lormusic.app.model.betaText("Отмена", "Cancel", "Скасувати", "Abbrechen", "Anuluj")) }
         }
     )
 }

@@ -85,7 +85,17 @@ object LyricsRepository {
             return lines
         }
         memoryCache.get("${source.name}|$songKey")?.takeIf { it.isNotEmpty() }?.let { return@withContext show(it, if (source == LyricsSource.AUTO) resolvedSourceCache.get(songKey) else source) }
-        if (source != LyricsSource.AUTO) return@withContext ask(context, song, source).let { if (it.isEmpty()) it else show(it, source) }
+        if (source != LyricsSource.AUTO) {
+            val picked = ask(context, song, source)
+            if (quality(picked) >= 2) return@withContext show(picked, source)
+            // Auto-fallback to other sources when selected source has no synced lyrics (or no lyrics at all)
+            val (fallbackLines, fallbackFrom) = search(context, song)
+            if (quality(fallbackLines) > quality(picked) && fallbackLines.isNotEmpty()) {
+                if (fallbackFrom != null) LyricLibrary.keep(context, song, fallbackLines, fallbackFrom)
+                return@withContext show(fallbackLines, fallbackFrom)
+            }
+            return@withContext if (picked.isEmpty()) picked else show(picked, source)
+        }
 
         val own = ask(context, song, LyricsSource.DEVICE)
         if (quality(own) >= 2) return@withContext show(own, LyricsSource.DEVICE)

@@ -90,13 +90,16 @@ internal fun CheckersTable(top: androidx.compose.ui.unit.Dp, bottom: androidx.co
     val displayWins = maxOf(game.won, accountWins)
     val badgeAwardedToast = beta190Text("Получен бейдж «Обыграл кота в шашки»!", "Badge unlocked: Beat the Cat in Checkers!", "Отримано бейдж «Обіграв кота в шашки»!", "Abzeichen erhalten: Katze in Dame besiegt!", "Zdobyto odznakę: Pokonał kota w warcaby!")
     val resetAwardedToast = beta190Text("Получен +1 сброс лимита Lorraine!", "+1 Lorraine limit reset unlocked!", "Отримано +1 скидання ліміту Lorraine!", "+1 Lorraine-Limit-Reset erhalten!", "Zdobyto +1 reset limitu Lorraine!")
+    val videoAvatarToast = beta190Text("Открыты видео-аватары (GIF/видео до 30 сек)!", "Video avatars unlocked (GIF/video up to 30s)!", "Відкрито відео-аватари (GIF/відео до 30 сек)!", "Video-Avatare freigeschaltet (bis 30 Sek.)!", "Odblokowano awatary wideo (do 30 s)!")
+    val tripleNickToast = beta190Text("Открыт 3-цветный ник, RGB-палитра и выбор сложности!", "3-color nick, full RGB palette & difficulty picker unlocked!", "Відкрито 3-колірний нік, RGB-палітру та вибір складності!", "3-Farben-Nick, RGB-Palette & Schwierigkeitswahl freigeschaltet!", "Odblokowano 3-kolorowy nick, paletę RGB i wybór poziomu!")
     LaunchedEffect(game.won) {
         if (rewardsActive && game.won > initialWon && com.lormusic.app.data.LorAccountManager.isLoggedIn) {
             com.lormusic.app.data.LorAccountManager.recordCheckersWin(context).onSuccess { res ->
-                if (res.badgeAwarded) {
-                    android.widget.Toast.makeText(context, badgeAwardedToast, android.widget.Toast.LENGTH_LONG).show()
-                } else if (res.resetAwarded) {
-                    android.widget.Toast.makeText(context, resetAwardedToast, android.widget.Toast.LENGTH_LONG).show()
+                when {
+                    res.badgeAwarded -> android.widget.Toast.makeText(context, badgeAwardedToast, android.widget.Toast.LENGTH_LONG).show()
+                    res.resetAwarded -> android.widget.Toast.makeText(context, resetAwardedToast, android.widget.Toast.LENGTH_LONG).show()
+                    res.wins == 15 -> android.widget.Toast.makeText(context, videoAvatarToast, android.widget.Toast.LENGTH_LONG).show()
+                    res.wins == 20 -> android.widget.Toast.makeText(context, tripleNickToast, android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -123,6 +126,9 @@ internal fun CheckersTable(top: androidx.compose.ui.unit.Dp, bottom: androidx.co
         if (rewardsActive) {
             CheckersRewardsBar(wins = displayWins)
         }
+        if (displayWins >= 20 || !rewardsActive) {
+            CheckersDifficultySelector(current = game.level, onSelect = { game.level(it) })
+        }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             if (maxWidth > maxHeight * 1.25f) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) { Stage(game, Modifier.weight(1f).fillMaxHeight()); Below(game, Modifier.width(300.dp).padding(end = 20.dp)) }
             else Column(Modifier.fillMaxSize()) { Stage(game, Modifier.weight(1f).fillMaxWidth()); Below(game, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) }
@@ -136,9 +142,45 @@ private fun Round(label: String, tap: () -> Unit, on: Boolean = true, inside: @C
     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = if (on) .12f else .05f)).clickable(on, onClick = tap).semantics { contentDescription = label }, Alignment.Center) { CompositionLocalProvider(LocalContentColor provides Color.White.copy(alpha = if (on) 1f else .35f)) { inside() } }
 
 @Composable
+private fun CheckersDifficultySelector(current: Level, onSelect: (Level) -> Unit) {
+    val options = listOf(
+        Level.EASY to beta190Text("Котёнок", "Kitten", "Кошеня", "Kätzchen", "Kociak"),
+        Level.MIDDLE to beta190Text("Кот", "Cat", "Кіт", "Katze", "Kot"),
+        Level.HARD to beta190Text("Кот учёный", "Scholar Cat", "Кіт учений", "Gelehrte Katze", "Uczony kot")
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        options.forEach { (lvl, label) ->
+            val selected = current == lvl
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) GOLD else Color.White.copy(alpha = 0.08f))
+                    .clickable { onSelect(lvl) }
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) Color(0xFF2A1C05) else Color.White.copy(alpha = 0.82f),
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CheckersRewardsBar(wins: Int) {
-    val badgeDone = wins >= 5
-    val resetDone = wins >= 10
+    val tier2 = wins >= 10
+    val allDone = wins >= 20
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -154,61 +196,110 @@ private fun CheckersRewardsBar(wins: Int) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = beta190Text("Награды до 2 января", "Rewards until Jan 2", "Нагороди до 2 січня", "Belohnungen bis 2. Jan.", "Nagrody do 2 sty"),
+                text = when {
+                    allDone -> beta190Text("Все награды собраны!", "All rewards unlocked!", "Усі нагороди зібрано!", "Alle Belohnungen freigeschaltet!", "Wszystkie nagrody zdobyte!")
+                    tier2 -> beta190Text("Уровень 2 · Награды", "Tier 2 · Rewards", "Рівень 2 · Нагороди", "Stufe 2 · Belohnungen", "Poziom 2 · Nagrody")
+                    else -> beta190Text("Награды до 2 января", "Rewards until Jan 2", "Нагороди до 2 січня", "Belohnungen bis 2. Jan.", "Nagrody do 2 sty")
+                },
                 color = GOLD,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${wins.coerceAtMost(10)} / 10",
+                text = if (tier2) "${wins.coerceAtMost(20)} / 20" else "${wins.coerceAtMost(10)} / 10",
                 color = Color.White.copy(alpha = 0.78f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
         LinearProgressIndicator(
-            progress = { (wins / 10f).coerceIn(0f, 1f) },
+            progress = { if (tier2) ((wins - 10) / 10f).coerceIn(0f, 1f) else (wins / 10f).coerceIn(0f, 1f) },
             color = GOLD,
             trackColor = Color.White.copy(alpha = 0.14f),
             modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        if (!tier2) {
+            val badgeDone = wins >= 5
+            val resetDone = wins >= 10
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (badgeDone) Color(0xFF45277A) else Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                com.lormusic.app.ui.components.LorBadgeEmblem(accent = Color(0xFFB388FF), size = 15.dp, santaHat = true)
-                Text(
-                    text = (if (badgeDone) "✓ " else "5: ") + beta190Text("Бейдж кота", "Cat badge", "Бейдж кота", "Katzen-Abzeichen", "Odznaka kota"),
-                    color = if (badgeDone) Color(0xFFE0C8FF) else Color.White.copy(alpha = 0.8f),
-                    fontSize = 11.sp,
-                    maxLines = 1
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (badgeDone) Color(0xFF45277A) else Color.White.copy(alpha = 0.06f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    com.lormusic.app.ui.components.LorBadgeEmblem(accent = Color(0xFFB388FF), size = 15.dp, santaHat = true)
+                    Text(
+                        text = (if (badgeDone) "✓ " else "5: ") + beta190Text("Бейдж кота", "Cat badge", "Бейдж кота", "Katzen-Abzeichen", "Odznaka kota"),
+                        color = if (badgeDone) Color(0xFFE0C8FF) else Color.White.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (resetDone) Color(0xFF1F4E3D) else Color.White.copy(alpha = 0.06f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = (if (resetDone) "✓ " else "10: ") + beta190Text("+1 сброс Lorraine", "+1 Lorraine reset", "+1 скид. Lorraine", "+1 Lorraine-Reset", "+1 reset Lorraine"),
+                        color = if (resetDone) Color(0xFF9EF0C5) else Color.White.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
             }
+        } else {
+            val vidDone = wins >= 15
+            val rgbDone = wins >= 20
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (resetDone) Color(0xFF1F4E3D) else Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = (if (resetDone) "✓ " else "10: ") + beta190Text("+1 сброс Lorraine", "+1 Lorraine reset", "+1 скид. Lorraine", "+1 Lorraine-Reset", "+1 reset Lorraine"),
-                    color = if (resetDone) Color(0xFF9EF0C5) else Color.White.copy(alpha = 0.8f),
-                    fontSize = 11.sp,
-                    maxLines = 1
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (vidDone) Color(0xFF1F4E5F) else Color.White.copy(alpha = 0.06f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = (if (vidDone) "✓ " else "15: ") + beta190Text("Видео-аватар", "Video avatar", "Відео-аватар", "Video-Avatar", "Awatar wideo"),
+                        color = if (vidDone) Color(0xFF9CE8FF) else Color.White.copy(alpha = 0.82f),
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (rgbDone) Color(0xFF5A2D5C) else Color.White.copy(alpha = 0.06f))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = (if (rgbDone) "✓ " else "20: ") + beta190Text("3-цветный ник + RGB", "3-color nick + RGB", "3-кол. нік + RGB", "3-Farben + RGB", "3 kolory + RGB"),
+                        color = if (rgbDone) Color(0xFFF5B8FF) else Color.White.copy(alpha = 0.82f),
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -285,14 +376,67 @@ private fun Stage(game: Game, modifier: Modifier) {
 /** What the cat says. While it thinks, the moves which it considers go by. */
 @Composable
 private fun Bubble(game: Game, modifier: Modifier) {
-    val idea = game.idea; val mood = game.mood
+    val idea = game.idea; val mood = game.mood; val seed = game.phraseSeed; val taken = game.lastTakenCount
+    fun pick(list: List<String>): String = list[(seed.coerceAtLeast(0)) % list.size]
     val words = when (mood) {
-        Mood.THINKING -> beta190Text("Хм, а если так?", "Hm, what if?", "Хм, а якщо так?", "Hm, und wenn so?", "Hm, a gdyby tak?")
-        Mood.HAPPY -> beta190Text("Мяу! Съел", "Meow! Got it", "Няв! З'їв", "Miau! Geschlagen", "Miau! Zbite")
-        Mood.OUCH -> beta190Text("Ой! Моя шашка", "Oh! My checker", "Ой! Моя шашка", "Oh! Mein Stein", "Oj! Mój pionek")
-        Mood.WON -> beta190Text("Мур-р, я выиграл!", "Purr, I won!", "Мур-р, я виграв!", "Schnurr, gewonnen!", "Mrrr, wygrałem!")
-        Mood.LOST -> beta190Text("Ты победил. Реванш?", "You won. Again?", "Ти переміг. Реванш?", "Du hast gewonnen. Revanche?", "Wygrałeś. Rewanż?")
-        Mood.EVEN -> beta190Text("Ничья. Ещё раз?", "A draw. Again?", "Нічия. Ще раз?", "Remis. Nochmal?", "Remis. Jeszcze raz?")
+        Mood.THINKING -> pick(listOf(
+            beta190Text("Хм, а если так?", "Hm, what if?", "Хм, а якщо так?", "Hm, und wenn so?", "Hm, a gdyby tak?"),
+            beta190Text("Дай подумать, мяу…", "Let me think, meow…", "Дай подумати, няв…", "Lass mich überlegen…", "Daj pomyśleć, miau…"),
+            beta190Text("Так-так, что тут у нас…", "Now let's see…", "Так-так, що тут у нас…", "Mal sehen…", "Zobaczmy…"),
+            beta190Text("Усы подсказывают ход!", "My whiskers sense a move!", "Вуса підказують хід!", "Meine Schnurrhaare wissen's!", "Wąsy podpowiadają ruch!"),
+            beta190Text("Интересная позиция…", "Interesting position…", "Цікава позиція…", "Interessante Stellung…", "Ciekawa pozycja…")
+        ))
+        Mood.HAPPY -> if (taken >= 2) {
+            pick(listOf(
+                beta190Text("Комбо! Сразу $taken съел!", "Combo! Took $taken at once!", "Комбо! Одразу $taken з'їв!", "Kombo! Gleich $taken!", "Kombo! Aż $taken naraz!"),
+                beta190Text("Мур-р! Вот это улов!", "Purr! What a catch!", "Мур-р! Оце улов!", "Schnurr! Was für ein Fang!", "Mrrr! Ale zdobycz!"),
+                beta190Text("Оп-па, целую горсть забрал!", "Whoa, grabbed a handful!", "Оп-па, цілу жменю забрав!", "Zack, eine ganze Handvoll!", "Hop, cała garść moja!")
+            ))
+        } else {
+            pick(listOf(
+                beta190Text("Мяу! Съел", "Meow! Got it", "Няв! З'їв", "Miau! Geschlagen", "Miau! Zbite"),
+                beta190Text("Цап-царап! Моя!", "Snatched! Mine!", "Цап-царап! Моя!", "Schnapp! Meins!", "Chap! Moje!"),
+                beta190Text("Вкусная шашка!", "Tasty checker!", "Смачна шашка!", "Leckerer Stein!", "Smaczny pionek!"),
+                beta190Text("Не зевай, мяу!", "Stay sharp, meow!", "Не зівай, няв!", "Pass auf, miau!", "Nie śpij, miau!"),
+                beta190Text("Попалась!", "Caught one!", "Попалась!", "Erwischt!", "Mam cię!")
+            ))
+        }
+        Mood.OUCH -> if (taken >= 2) {
+            pick(listOf(
+                beta190Text("Ой, мои шашки!!", "Oh no, my checkers!!", "Ой, мої шашки!!", "Oh nein, meine Steine!!", "Oj, moje pionki!!"),
+                beta190Text("Мяууу! Сразу $taken за ход?!", "Meooow! $taken in one move?!", "Няяяв! Одразу $taken за хід?!", "Miauuu! $taken auf einmal?!", "Miauuu! Aż $taken w jednym ruchu?!"),
+                beta190Text("Эй, это уже грабёж!", "Hey, that's robbery!", "Гей, це вже грабіж!", "Hey, das ist Raub!", "Hej, to już rozbój!"),
+                beta190Text("Усы в шоке… целую пачку унёс!", "Whiskers shocked… took a whole bunch!", "Вуса в шоці… цілу пачку забрав!", "Schnurrhaare geschockt!", "Wąsy w szoku… tyle naraz!"),
+                beta190Text("Оставь мне хоть чем ходить!", "Leave me something to play with!", "Залиш мені хоч чим ходити!", "Lass mir noch was übrig!", "Zostaw mi chociaż czym grać!"),
+                beta190Text("Катастрофа! Моя армия тает!", "Disaster! My army is vanishing!", "Катастрофа! Моя армія тане!", "Katastrophe! Meine Armee!", "Katastrofa! Moja armia topnieje!")
+            ))
+        } else {
+            pick(listOf(
+                beta190Text("Ой! Моя шашка", "Oh! My checker", "Ой! Моя шашка", "Oh! Mein Stein", "Oj! Mój pionek"),
+                beta190Text("Эй, она мне ещё нужна была!", "Hey, I still needed that!", "Гей, вона мені ще була потрібна!", "Hey, den brauchte ich noch!", "Hej, jeszcze mi był potrzebny!"),
+                beta190Text("Хитрый ход… мяу!", "Clever move… meow!", "Хитрий хід… няв!", "Cleverer Zug… miau!", "Sprytny ruch… miau!"),
+                beta190Text("Ладно-ладно, я запомнил!", "Alright, I'll remember that!", "Гаразд, я запам'ятав!", "Na gut, das merk ich mir!", "Dobra, zapamiętam to!"),
+                beta190Text("Опять ты меня подловил…", "You caught me again…", "Знову ти мене підловив…", "Schon wieder erwischt…", "Znowu mnie złapałeś…"),
+                beta190Text("Фыр! Минус одна…", "Hiss! Down one…", "Фир! Мінус одна…", "Pff! Einer weg…", "Pff! Jeden mniej…")
+            ))
+        }
+        Mood.WON -> pick(listOf(
+            beta190Text("Мур-р, я выиграл!", "Purr, I won!", "Мур-р, я виграв!", "Schnurr, gewonnen!", "Mrrr, wygrałem!"),
+            beta190Text("Кошачий гений победил!", "Feline genius wins!", "Котячий геній переміг!", "Katzen-Genie gewinnt!", "Koci geniusz wygrywa!"),
+            beta190Text("Победа за пушистым!", "Victory for the fluff!", "Перемога за пухнастим!", "Sieg für die Katze!", "Zwycięstwo dla futrzaka!"),
+            beta190Text("Мяу! Попробуешь ещё?", "Meow! Try again?", "Няв! Спробуєш ще?", "Miau! Nochmal?", "Miau! Spróbujesz jeszcze?")
+        ))
+        Mood.LOST -> pick(listOf(
+            beta190Text("Ты победил. Реванш?", "You won. Again?", "Ти переміг. Реванш?", "Du hast gewonnen. Revanche?", "Wygrałeś. Rewanż?"),
+            beta190Text("Эх, переиграл кота!", "Aww, you outplayed the cat!", "Ех, переграв кота!", "Ach, die Katze ausgetrickst!", "Ech, ograłeś kota!"),
+            beta190Text("Мои лапки сегодня не те…", "My paws are off today…", "Мої лапки сьогодні не ті…", "Meine Pfoten heute…", "Moje łapki dziś słabsze…"),
+            beta190Text("Заслуженная победа, мяу!", "Well deserved win, meow!", "Заслужена перемога, няв!", "Verdienter Sieg, miau!", "Zasłużona wygrana, miau!")
+        ))
+        Mood.EVEN -> pick(listOf(
+            beta190Text("Ничья. Ещё раз?", "A draw. Again?", "Нічия. Ще раз?", "Remis. Nochmal?", "Remis. Jeszcze raz?"),
+            beta190Text("Боевая ничья, мяу!", "Hard-fought draw, meow!", "Бойова нічия, няв!", "Starkes Remis, miau!", "Zacięty remis, miau!"),
+            beta190Text("Мы равны! Давай реванш?", "We're even! Rematch?", "Ми рівні! Давай реванш?", "Gleichstand! Revanche?", "Remis! Rewanż?")
+        ))
         else -> null
     }
     AnimatedVisibility(words != null, modifier, scaleIn(spring(.6f, 420f), .4f, androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(), scaleOut(tween(160), .6f, androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(tween(160))) {

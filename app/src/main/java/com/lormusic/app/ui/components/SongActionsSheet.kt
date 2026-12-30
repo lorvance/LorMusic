@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lormusic.app.data.SoundCloudRepository
 import com.lormusic.app.data.YouTubeMusicRepository
+import kotlinx.coroutines.launch
 import com.lormusic.app.model.LocalStrings
 import com.lormusic.app.model.Playlist
 import com.lormusic.app.model.Song
@@ -70,6 +71,9 @@ import dev.chrisbanes.haze.hazeEffect
 internal object SongActionAnchor {
     var bounds: IntRect? = null
     var playerHaze: HazeState? = null
+    var playerModernBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop? = null
+    var playerAppBackdrop: com.lormusic.app.ui.components.backdrop.Backdrop? = null
+    var playerGlassBackdrops: io.github.ntvien.liquidglass.GlassBackdrops? = null
 }
 
 @Composable
@@ -219,7 +223,17 @@ fun SongActionsBottomSheet(
     val deleteRed = Color(0xFFE57373)
 
     val activeHaze = SongActionAnchor.playerHaze ?: appHaze
+    val activeModernBackdrop = SongActionAnchor.playerModernBackdrop ?: LocalModernBackdrop.current
+    val activeAppBackdrop = SongActionAnchor.playerAppBackdrop ?: LocalAppBackdrop.current
+    val activeGlassBackdrops = SongActionAnchor.playerGlassBackdrops ?: io.github.ntvien.liquidglass.LocalGlassBackdrops.current
     val menuSurfaceMod = when {
+        useGlass -> Modifier
+            .liquidGlassBubble(
+                shape = shape,
+                hazeState = activeHaze,
+                enableBlur = appBlur,
+                isLiquidGlass = true
+            )
         !isPureMy && appBlur && activeHaze != null -> Modifier
             .clip(shape)
             .hazeEffect(
@@ -227,13 +241,13 @@ fun SongActionsBottomSheet(
                 style = HazeStyle(
                     backgroundColor = scheme.surfaceContainerHigh,
                     blurRadius = 32.dp,
-                    tint = HazeTint(scheme.surfaceContainerHigh.copy(alpha = if (useGlass) 0.72f else 0.80f))
+                    tint = HazeTint(scheme.surfaceContainerHigh.copy(alpha = 0.80f))
                 )
             )
             .border(
                 width = 1.dp,
                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = if (useGlass) 0.30f else 0.16f), Color.White.copy(alpha = 0.08f))
+                    listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))
                 ),
                 shape = shape
             )
@@ -306,10 +320,25 @@ fun SongActionsBottomSheet(
                     onClick = {}
                 )
         ) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                io.github.ntvien.liquidglass.LocalGlassBackdrops provides activeGlassBackdrops,
+                LocalAppBackdrop provides activeAppBackdrop,
+                LocalModernBackdrop provides activeModernBackdrop,
+                LocalContentColor provides scheme.onSurface
+            ) {
             Box(
                 modifier = Modifier
                     .widthIn(min = 286.dp, max = 330.dp)
-                    .then(menuSurfaceMod)
+                    .then(
+                        if (useGlass) {
+                            Modifier.liquidGlassBubble(
+                                shape = shape,
+                                hazeState = activeHaze,
+                                enableBlur = appBlur,
+                                isLiquidGlass = true
+                            )
+                        } else menuSurfaceMod
+                    )
             ) {
                 Column(
                     modifier = Modifier
@@ -363,6 +392,17 @@ fun SongActionsBottomSheet(
                         }
 
                         showPlaylistPicker -> {
+                            val pickerScope = androidx.compose.runtime.rememberCoroutineScope()
+                            var myPublicPlaylists by remember { mutableStateOf<List<com.lormusic.app.data.LorPublicPlaylist>>(emptyList()) }
+                            var loadingPublicPl by remember { mutableStateOf(false) }
+                            androidx.compose.runtime.LaunchedEffect(showPlaylistPicker) {
+                                val uid = com.lormusic.app.data.LorAccountManager.currentUser?.id.orEmpty()
+                                if (com.lormusic.app.data.LorAccountManager.isLoggedIn && uid.isNotBlank()) {
+                                    loadingPublicPl = true
+                                    myPublicPlaylists = com.lormusic.app.data.LorAccountManager.fetchPublicPlaylists(ownerId = uid)
+                                    loadingPublicPl = false
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -374,7 +414,8 @@ fun SongActionsBottomSheet(
                                 Text(
                                     text = strings.selectPlaylist,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = scheme.onSurface
                                 )
                             }
                             HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 4.dp))
@@ -408,6 +449,7 @@ fun SongActionsBottomSheet(
                                                 text = if (isUniFav) strings.unifiedFavorites else pl.name,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.Medium,
+                                                color = scheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -416,6 +458,102 @@ fun SongActionsBottomSheet(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = scheme.onSurfaceVariant
                                             )
+                                        }
+                                    }
+                                }
+                                if (myPublicPlaylists.isNotEmpty() || loadingPublicPl) {
+                                    HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+                                    Text(
+                                        text = com.lormusic.app.model.betaText(
+                                            "Публичные плейлисты",
+                                            "Public playlists",
+                                            "Публічні плейлисти",
+                                            "Öffentliche Playlists",
+                                            "Publiczne playlisty"
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = scheme.primary,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                    )
+                                    val onlineOnlyPubMsg = com.lormusic.app.model.betaText(
+                                        "В публичные плейлисты можно добавлять онлайн-треки (YT / SC)",
+                                        "Only online tracks (YT / SC) can be added to public playlists",
+                                        "До публічних плейлистів можна додавати онлайн-треки (YT / SC)",
+                                        "Nur Online-Titel (YT / SC) können hinzugefügt werden",
+                                        "Tylko utwory online (YT / SC) można dodać"
+                                    )
+                                    val addedToPubPrefix = com.lormusic.app.model.betaText(
+                                        "Добавлено в",
+                                        "Added to",
+                                        "Додано до",
+                                        "Hinzugefügt zu",
+                                        "Dodano do"
+                                    )
+                                    myPublicPlaylists.take(10).forEach { ppl ->
+                                        val alreadyIn = ppl.tracks.any { it.id == song.id }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (!isRemote) {
+                                                        android.widget.Toast.makeText(
+                                                            context,
+                                                            onlineOnlyPubMsg,
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    } else {
+                                                        pickerScope.launch {
+                                                            com.lormusic.app.data.LorAccountManager.addTrackToPublicPlaylist(ppl.id, song)
+                                                                .onSuccess {
+                                                                    android.widget.Toast.makeText(
+                                                                        context,
+                                                                        "$addedToPubPrefix «${ppl.name}»",
+                                                                        android.widget.Toast.LENGTH_SHORT
+                                                                    ).show()
+                                                                    onDismiss()
+                                                                }
+                                                                .onFailure { err ->
+                                                                    android.widget.Toast.makeText(
+                                                                        context,
+                                                                        err.message ?: "Error",
+                                                                        android.widget.Toast.LENGTH_SHORT
+                                                                    ).show()
+                                                                }
+                                                        }
+                                                    }
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(scheme.primary.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Filled.Public, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                                            }
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    text = ppl.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = scheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${ppl.tracks.size} ${strings.tracksCount}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = scheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (alreadyIn) {
+                                                Icon(Icons.Filled.Check, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -594,6 +732,7 @@ fun SongActionsBottomSheet(
                         }
                     }
                 }
+            }
             }
         }
     }

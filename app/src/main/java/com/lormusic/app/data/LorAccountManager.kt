@@ -44,6 +44,7 @@ data class LorUser(
     val hasGithub: Boolean,
     val badges: List<String> = emptyList(),
     val nickColorStart: String = "",
+    val nickColorMid: String = "",
     val nickColorEnd: String = "",
     val publicId: Int = 0,
     val favTrack: LorFavTrack? = null,
@@ -59,12 +60,17 @@ data class LorUser(
         get() = badges.any { it.lowercase() in setOf("author", "coauthor", "beta") }
     val hasAnyBadge: Boolean
         get() = badges.isNotEmpty()
+    val hasVideoAvatar: Boolean
+        get() = checkersWins >= 15 || badges.any { it.equals("author", ignoreCase = true) }
+    val hasTripleNick: Boolean
+        get() = checkersWins >= 20 || badges.any { it.equals("author", ignoreCase = true) }
 }
 
 @androidx.compose.runtime.Immutable
 data class LorDeviceSession(
     val sessionId: String,
     val deviceName: String,
+    val appClient: String = "",
     val createdAt: Long,
     val lastActive: Long,
     val isCurrent: Boolean
@@ -81,6 +87,7 @@ data class LorPublicUser(
     val createdAt: Long,
     val badges: List<String> = emptyList(),
     val nickColorStart: String = "",
+    val nickColorMid: String = "",
     val nickColorEnd: String = "",
     val publicId: Int = 0,
     val favTrack: LorFavTrack? = null,
@@ -105,11 +112,18 @@ data class NewsComment(
     val identiconId: Int,
     val badges: List<String> = emptyList(),
     val nickColorStart: String = "",
+    val nickColorMid: String = "",
     val nickColorEnd: String = "",
     val replyToId: String = "",
     val replyToAuthor: String = "",
     val replyToText: String = "",
-    val imageUrl: String = ""
+    val imageUrl: String = "",
+    val voiceUrl: String = "",
+    val voiceDurationMs: Long = 0L,
+    val voiceWaveform: List<Int> = emptyList(),
+    val fileUrl: String = "",
+    val fileName: String = "",
+    val fileSize: Long = 0L
 )
 
 @androidx.compose.runtime.Immutable
@@ -216,6 +230,7 @@ object LorAccountManager {
         .put("has_github", user.hasGithub)
         .put("badges", org.json.JSONArray(user.badges))
         .put("nick_color_start", user.nickColorStart)
+        .put("nick_color_mid", user.nickColorMid)
         .put("nick_color_end", user.nickColorEnd)
         .put("public_id", user.publicId)
         .apply { user.favTrack?.let { put("fav_track", encodeFavTrack(it)) } }
@@ -269,6 +284,7 @@ object LorAccountManager {
                 .put("has_github", user.hasGithub)
                 .put("badges", org.json.JSONArray(user.badges))
                 .put("nick_color_start", user.nickColorStart)
+                .put("nick_color_mid", user.nickColorMid)
                 .put("nick_color_end", user.nickColorEnd)
                 .put("public_id", user.publicId)
                 .put("profile_bg_start", user.profileBgStart)
@@ -333,6 +349,7 @@ object LorAccountManager {
         hasGithub = o.optBoolean("has_github", false),
         badges = parseBadges(o),
         nickColorStart = o.optString("nick_color_start", ""),
+        nickColorMid = o.optString("nick_color_mid", ""),
         nickColorEnd = o.optString("nick_color_end", ""),
         publicId = o.optInt("public_id", 0),
         favTrack = parseFavTrack(o.optJSONObject("fav_track")),
@@ -379,6 +396,7 @@ object LorAccountManager {
             val conn = (URL("$origin/auth/me").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("X-Device-Name", deviceNameHeader())
+                setRequestProperty("X-App-Client", "LorMusic ${com.lormusic.app.BuildConfig.VERSION_NAME}")
                 connectTimeout = 9000
                 readTimeout = 12000
                 setRequestProperty("Authorization", "Bearer $tok")
@@ -489,10 +507,12 @@ object LorAccountManager {
         bio: String,
         identiconId: Int,
         avatarBytes: ByteArray? = null,
+        avatarExt: String = "",
         bannerBytes: ByteArray? = null,
         bannerExt: String = "",
         clearAvatar: Boolean = false,
         nickColorStart: String? = null,
+        nickColorMid: String? = null,
         nickColorEnd: String? = null,
         profileBgStart: String? = null,
         profileBgEnd: String? = null
@@ -504,11 +524,13 @@ object LorAccountManager {
             .put("identicon_id", identiconId.coerceIn(1, 6))
             .put("clear_avatar", clearAvatar)
             .put("nick_color_start", nickColorStart ?: currentUser?.nickColorStart.orEmpty())
+            .put("nick_color_mid", nickColorMid ?: currentUser?.nickColorMid.orEmpty())
             .put("nick_color_end", nickColorEnd ?: currentUser?.nickColorEnd.orEmpty())
             .put("profile_bg_start", profileBgStart ?: currentUser?.profileBgStart.orEmpty())
             .put("profile_bg_end", profileBgEnd ?: currentUser?.profileBgEnd.orEmpty())
         if (avatarBytes != null && avatarBytes.isNotEmpty()) {
             payload.put("avatar_b64", Base64.encodeToString(avatarBytes, Base64.NO_WRAP))
+            if (avatarExt.isNotBlank()) payload.put("avatar_ext", avatarExt)
         }
         if (bannerBytes != null && bannerBytes.isNotEmpty()) {
             payload.put("banner_b64", Base64.encodeToString(bannerBytes, Base64.NO_WRAP))
@@ -607,6 +629,7 @@ object LorAccountManager {
                 readTimeout = 15000
                 setRequestProperty("Authorization", "Bearer $tok")
                 setRequestProperty("X-Device-Name", deviceNameHeader())
+                setRequestProperty("X-App-Client", "LorMusic ${com.lormusic.app.BuildConfig.VERSION_NAME}")
             }
             try {
                 if (conn.responseCode != 200) return@runCatching emptyList()
@@ -617,6 +640,7 @@ object LorAccountManager {
                     LorDeviceSession(
                         sessionId = o.optString("session_id"),
                         deviceName = o.optString("device_name", "LorMusic Device"),
+                        appClient = o.optString("app_client", ""),
                         createdAt = o.optLong("created_at", 0L),
                         lastActive = o.optLong("last_active", 0L),
                         isCurrent = o.optBoolean("is_current", false)
@@ -663,6 +687,7 @@ object LorAccountManager {
                     createdAt = u.optLong("created_at", 0L),
                     badges = parseBadges(u),
                     nickColorStart = u.optString("nick_color_start", ""),
+                    nickColorMid = u.optString("nick_color_mid", ""),
                     nickColorEnd = u.optString("nick_color_end", ""),
                     publicId = u.optInt("public_id", 0),
                     favTrack = parseFavTrack(u.optJSONObject("fav_track")),
@@ -704,11 +729,18 @@ object LorAccountManager {
                         identiconId = o.optInt("identicon_id", 1).coerceIn(1, 6),
                         badges = parseBadges(o),
                         nickColorStart = o.optString("nick_color_start", ""),
+                        nickColorMid = o.optString("nick_color_mid", ""),
                         nickColorEnd = o.optString("nick_color_end", ""),
                         replyToId = o.optString("reply_to_id", ""),
                         replyToAuthor = o.optString("reply_to_author", ""),
                         replyToText = o.optString("reply_to_text", ""),
-                        imageUrl = o.optString("image_url", "")
+                        imageUrl = o.optString("image_url", ""),
+                        voiceUrl = o.optString("voice_url", ""),
+                        voiceDurationMs = o.optLong("voice_duration_ms", 0L),
+                        voiceWaveform = o.optString("voice_waveform", "").split(",").mapNotNull { it.trim().toIntOrNull() },
+                        fileUrl = o.optString("file_url", ""),
+                        fileName = o.optString("file_name", ""),
+                        fileSize = o.optLong("file_size", 0L)
                     )
                 }
             } finally {
@@ -723,7 +755,12 @@ object LorAccountManager {
         replyToId: String = "",
         replyToAuthor: String = "",
         replyToText: String = "",
-        imageBytes: ByteArray? = null
+        imageBytes: ByteArray? = null,
+        voiceBytes: ByteArray? = null,
+        voiceDurationMs: Long = 0L,
+        voiceWaveform: String = "",
+        fileBytes: ByteArray? = null,
+        fileName: String = ""
     ): Result<NewsComment> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject()
@@ -734,6 +771,15 @@ object LorAccountManager {
                 .put("reply_to_text", replyToText)
             if (imageBytes != null && imageBytes.isNotEmpty()) {
                 payload.put("image_b64", Base64.encodeToString(imageBytes, Base64.NO_WRAP))
+            }
+            if (voiceBytes != null && voiceBytes.isNotEmpty()) {
+                payload.put("voice_b64", Base64.encodeToString(voiceBytes, Base64.NO_WRAP))
+                payload.put("voice_duration_ms", voiceDurationMs)
+                if (voiceWaveform.isNotBlank()) payload.put("voice_waveform", voiceWaveform)
+            }
+            if (fileBytes != null && fileBytes.isNotEmpty()) {
+                payload.put("file_b64", Base64.encodeToString(fileBytes, Base64.NO_WRAP))
+                payload.put("file_name", fileName.ifBlank { "file" })
             }
             val res = postJson("/news/comments", payload, auth = true).getOrThrow()
             val o = res.getJSONObject("comment")
@@ -749,11 +795,18 @@ object LorAccountManager {
                 identiconId = o.optInt("identicon_id", 1).coerceIn(1, 6),
                 badges = parseBadges(o),
                 nickColorStart = o.optString("nick_color_start", ""),
+                nickColorMid = o.optString("nick_color_mid", ""),
                 nickColorEnd = o.optString("nick_color_end", ""),
                 replyToId = o.optString("reply_to_id", ""),
                 replyToAuthor = o.optString("reply_to_author", ""),
                 replyToText = o.optString("reply_to_text", ""),
-                imageUrl = o.optString("image_url", "")
+                imageUrl = o.optString("image_url", ""),
+                voiceUrl = o.optString("voice_url", ""),
+                voiceDurationMs = o.optLong("voice_duration_ms", 0L),
+                voiceWaveform = o.optString("voice_waveform", "").split(",").mapNotNull { it.trim().toIntOrNull() },
+                fileUrl = o.optString("file_url", ""),
+                fileName = o.optString("file_name", ""),
+                fileSize = o.optLong("file_size", 0L)
             )
         }
     }
@@ -786,6 +839,7 @@ object LorAccountManager {
                         createdAt = u.optLong("created_at", 0L),
                         badges = parseBadges(u),
                         nickColorStart = u.optString("nick_color_start", ""),
+                        nickColorMid = u.optString("nick_color_mid", ""),
                         nickColorEnd = u.optString("nick_color_end", ""),
                         publicId = u.optInt("public_id", 0),
                         favTrack = parseFavTrack(u.optJSONObject("fav_track")),
@@ -906,6 +960,21 @@ object LorAccountManager {
         }
     }
 
+    suspend fun updatePublicPlaylist(
+        playlistId: String,
+        name: String,
+        description: String
+    ): Result<LorPublicPlaylist> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = JSONObject()
+                .put("playlist_id", playlistId)
+                .put("name", name.trim())
+                .put("description", description.trim())
+            val res = postJson("/playlists/public/update", body, auth = true).getOrThrow()
+            parsePublicPlaylist(res.getJSONObject("playlist"))
+        }
+    }
+
     suspend fun removeTrackFromPublicPlaylist(
         playlistId: String,
         trackId: String
@@ -1008,6 +1077,7 @@ object LorAccountManager {
                 connectTimeout = 8000
                 readTimeout = 10000
                 setRequestProperty("X-Device-Name", deviceNameHeader())
+                setRequestProperty("X-App-Client", "LorMusic ${com.lormusic.app.BuildConfig.VERSION_NAME}")
             }
             try {
                 if (conn.responseCode != 200) return@runCatching "pending"

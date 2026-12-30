@@ -79,18 +79,32 @@ object LlibClient {
             username: String? = null,
             bio: String? = null,
             nickColorStart: String? = null,
+            nickColorMid: String? = null,
             nickColorEnd: String? = null,
             profileBgStart: String? = null,
-            profileBgEnd: String? = null
+            profileBgEnd: String? = null,
+            avatarBase64: String? = null,
+            avatarExt: String = "",
+            bannerBase64: String? = null,
+            bannerExt: String = ""
         ): Result<LlibUser> {
             val body = JSONObject()
             nickname?.let { body.put("nickname", it.trim().take(40)) }
             username?.let { body.put("username", it.trim().take(30)) }
             bio?.let { body.put("bio", it.trim().take(200)) }
             nickColorStart?.let { body.put("nick_color_start", it.trim()) }
+            nickColorMid?.let { body.put("nick_color_mid", it.trim()) }
             nickColorEnd?.let { body.put("nick_color_end", it.trim()) }
             profileBgStart?.let { body.put("profile_bg_start", it.trim()) }
             profileBgEnd?.let { body.put("profile_bg_end", it.trim()) }
+            if (!avatarBase64.isNullOrBlank()) {
+                body.put("avatar_b64", avatarBase64)
+                if (avatarExt.isNotBlank()) body.put("avatar_ext", avatarExt.trim())
+            }
+            if (!bannerBase64.isNullOrBlank()) {
+                body.put("banner_b64", bannerBase64)
+                if (bannerExt.isNotBlank()) body.put("banner_ext", bannerExt.trim())
+            }
             return LlibTransport.postJson("/auth/profile", body, auth = true).map { parseUser(it.getJSONObject("user")) }
         }
 
@@ -126,7 +140,8 @@ object LlibClient {
                         deviceName = o.optString("device_name", "Device"),
                         platform = o.optString("platform", "android"),
                         lastActive = o.optLong("last_active", 0L),
-                        isCurrent = o.optBoolean("is_current", false)
+                        isCurrent = o.optBoolean("is_current", false),
+                        appClient = o.optString("app_client", "")
                     )
                 }
             }
@@ -202,6 +217,16 @@ object LlibClient {
                 auth = true
             ).map { parsePlaylist(it.getJSONObject("playlist")) }
 
+        suspend fun update(playlistId: String, name: String, description: String): Result<LlibPublicPlaylist> =
+            LlibTransport.postJson(
+                "/playlists/public/update",
+                JSONObject()
+                    .put("playlist_id", playlistId)
+                    .put("name", name.trim())
+                    .put("description", description.trim()),
+                auth = true
+            ).map { parsePlaylist(it.getJSONObject("playlist")) }
+
         suspend fun delete(playlistId: String): Result<Unit> =
             LlibTransport.postJson("/playlists/public/delete", JSONObject().put("playlist_id", playlistId), auth = true).map {}
     }
@@ -229,13 +254,35 @@ object LlibClient {
                 List(arr.length()) { parseComment(arr.getJSONObject(it), postId) }
             }
 
-        suspend fun postComment(postId: String, text: String, replyToId: String = ""): Result<LlibComment> =
+        suspend fun postComment(
+            postId: String,
+            text: String = "",
+            replyToId: String = "",
+            imageBase64: String? = null,
+            voiceBase64: String? = null,
+            voiceDurationMs: Long = 0L,
+            voiceWaveform: String = "",
+            fileBase64: String? = null,
+            fileName: String = ""
+        ): Result<LlibComment> =
             LlibTransport.postJson(
                 "/news/comments",
                 JSONObject()
                     .put("post_id", postId)
-                    .put("text", text.trim().take(500))
-                    .apply { if (replyToId.isNotBlank()) put("reply_to_id", replyToId.trim()) },
+                    .put("text", text.trim().take(600))
+                    .apply {
+                        if (replyToId.isNotBlank()) put("reply_to_id", replyToId.trim())
+                        if (!imageBase64.isNullOrBlank()) put("image_b64", imageBase64)
+                        if (!voiceBase64.isNullOrBlank()) {
+                            put("voice_b64", voiceBase64)
+                            put("voice_duration_ms", voiceDurationMs.coerceAtLeast(0L))
+                            if (voiceWaveform.isNotBlank()) put("voice_waveform", voiceWaveform)
+                        }
+                        if (!fileBase64.isNullOrBlank()) {
+                            put("file_b64", fileBase64)
+                            put("file_name", fileName.ifBlank { "file" })
+                        }
+                    },
                 auth = true
             ).map { parseComment(it.getJSONObject("comment"), postId) }
 
@@ -320,6 +367,7 @@ object LlibClient {
             bannerUrl = o.optString("banner_url"),
             badges = List(bArr.length()) { bArr.optString(it) }.filter { it.isNotBlank() },
             nickColorStart = o.optString("nick_color_start"),
+            nickColorMid = o.optString("nick_color_mid"),
             nickColorEnd = o.optString("nick_color_end"),
             profileBgStart = o.optString("profile_bg_start"),
             profileBgEnd = o.optString("profile_bg_end"),
@@ -376,6 +424,12 @@ object LlibClient {
     private fun parseComment(o: JSONObject, postId: String): LlibComment {
         val bArr = o.optJSONArray("badges") ?: JSONArray()
         val img = o.optString("image_url", "")
+        val voice = o.optString("voice_url", "")
+        val file = o.optString("file_url", "")
+        val wf = o.optString("voice_waveform", "")
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 0..100 }
         return LlibComment(
             id = o.optString("id"),
             postId = o.optString("post_id", postId),
@@ -383,12 +437,21 @@ object LlibClient {
             nickname = o.optString("nickname"),
             username = o.optString("username"),
             badges = List(bArr.length()) { bArr.optString(it) }.filter { it.isNotBlank() },
+            nickColorStart = o.optString("nick_color_start", ""),
+            nickColorMid = o.optString("nick_color_mid", ""),
+            nickColorEnd = o.optString("nick_color_end", ""),
             text = o.optString("text"),
             createdAt = o.optLong("created_at", 0L),
             replyToId = o.optString("reply_to_id", ""),
             replyToAuthor = o.optString("reply_to_author", ""),
             replyToText = o.optString("reply_to_text", ""),
-            imageUrl = if (img.isNotBlank()) LlibTransport.fullUrl(img) else ""
+            imageUrl = if (img.isNotBlank()) LlibTransport.fullUrl(img) else "",
+            voiceUrl = if (voice.isNotBlank()) LlibTransport.fullUrl(voice) else "",
+            voiceDurationMs = o.optLong("voice_duration_ms", 0L),
+            voiceWaveform = wf,
+            fileUrl = if (file.isNotBlank()) LlibTransport.fullUrl(file) else "",
+            fileName = o.optString("file_name", ""),
+            fileSize = o.optLong("file_size", 0L)
         )
     }
 }

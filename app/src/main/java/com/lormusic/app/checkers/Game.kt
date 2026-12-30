@@ -29,7 +29,10 @@ internal class Game(private val context: Context) {
     /** 1 when the person has to move, -1 when the cat has. */
     var turn by mutableIntStateOf(prefs.getInt("turn", 1).let { if (it == -1) -1 else 1 }); private set
     var level by mutableStateOf(Level.entries.getOrElse(prefs.getInt("level_v1101", Level.MIDDLE.ordinal)) { Level.MIDDLE }); private set
+    var manualDifficulty by mutableStateOf(prefs.getBoolean("manual_diff", false)); private set
     var loud by mutableStateOf(prefs.getBoolean("loud", true)); private set
+    var lastTakenCount by mutableIntStateOf(0); private set
+    var phraseSeed by mutableIntStateOf(0); private set
     var won by mutableIntStateOf(prefs.getInt("won", 0)); private set
     var lost by mutableIntStateOf(prefs.getInt("lost", 0)); private set
     var even by mutableIntStateOf(prefs.getInt("even", 0)); private set
@@ -68,7 +71,11 @@ internal class Game(private val context: Context) {
 
     fun close() = sound.release()
     private fun knock(rate: Float) { if (loud) sound.play(tock, .8f, .8f, 1, 0, rate) }
-    fun level(l: Level) { level = l; prefs.edit().putInt("level", l.ordinal).apply() }
+    fun level(l: Level) {
+        level = l
+        manualDifficulty = true
+        prefs.edit().putInt("level_v1101", l.ordinal).putBoolean("manual_diff", true).apply()
+    }
     fun loud(on: Boolean) { loud = on; prefs.edit().putBoolean("loud", on).apply() }
 
     fun again(first: Int) { if (busy) return; board = Board(); turn = first; result = null; chosen = -1; last = null; mood = Mood.CALM; past.clear(); seen.clear(); quiet = 0; keep() }
@@ -98,7 +105,7 @@ internal class Game(private val context: Context) {
         if (busy || turn != -1 || result != null) return
         busy = true; var glad: Boolean? = null
         try {
-            if (mood == Mood.OUCH) delay(850); mood = Mood.THINKING
+            if (mood == Mood.OUCH) delay(850); phraseSeed++; mood = Mood.THINKING
             val now = board; val all = now.moves(-1); val ideas = java.util.Collections.synchronizedList(ArrayList<Move>()); val began = System.nanoTime()
             var move: Move? = null; var ready = false
             coroutineScope {
@@ -139,7 +146,7 @@ internal class Game(private val context: Context) {
     private suspend fun take(move: Move, i: Int) { move.taken.getOrNull(i - 1)?.let { going[it] = board[it]; if (i == 1) fade.snapTo(1f) } }
 
     private suspend fun land(move: Move) {
-        height.animateTo(0f, tween(110)); val man = kotlin.math.abs(board[move.from]) == 1; last = move
+        height.animateTo(0f, tween(110)); val man = kotlin.math.abs(board[move.from]) == 1; last = move; lastTakenCount = move.taken.size
         val mover = turn; board = board.after(move); turn = -turn; lifted = -1
         quiet = if (man || move.taken.isNotEmpty()) 0 else quiet + 1; val key = "$turn${board.write()}"; seen[key] = (seen[key] ?: 0) + 1
         knock(if (mover == 1) 1f else .88f); finish(true); keep()
@@ -148,18 +155,19 @@ internal class Game(private val context: Context) {
 
     private fun finish(count: Boolean = false) {
         val end = board.over(turn); val r = when { end != null -> if (end < 0) -turn else turn; quiet >= 30 || seen.values.any { it >= 3 } -> 0; else -> return }
-        result = r; mood = when (r) { 1 -> Mood.LOST; -1 -> Mood.WON; else -> Mood.EVEN }
+        result = r; phraseSeed++; mood = when (r) { 1 -> Mood.LOST; -1 -> Mood.WON; else -> Mood.EVEN }
         if (!count) return
         val prevLevel = level
         when (r) {
             1 -> {
                 won++
-                val nextLvl = when (level) {
-                    Level.EASY -> Level.MIDDLE
-                    Level.MIDDLE -> Level.HARD
-                    Level.HARD -> Level.HARD
+                if (!manualDifficulty) {
+                    level = when (level) {
+                        Level.EASY -> Level.MIDDLE
+                        Level.MIDDLE -> Level.HARD
+                        Level.HARD -> Level.HARD
+                    }
                 }
-                level = nextLvl
                 val ach = com.lormusic.app.Achievements.of(context)
                 ach.award(45)
                 if (prevLevel == Level.HARD) ach.award(46)
@@ -167,17 +175,18 @@ internal class Game(private val context: Context) {
             }
             -1 -> {
                 lost++
-                val nextLvl = when (level) {
-                    Level.HARD -> Level.MIDDLE
-                    Level.MIDDLE -> Level.EASY
-                    Level.EASY -> Level.EASY
+                if (!manualDifficulty) {
+                    level = when (level) {
+                        Level.HARD -> Level.MIDDLE
+                        Level.MIDDLE -> Level.EASY
+                        Level.EASY -> Level.EASY
+                    }
                 }
-                level = nextLvl
             }
             else -> even++
         }
         prefs.edit().putInt("won", won).putInt("lost", lost).putInt("even", even).putInt("level_v1101", level.ordinal).apply()
     }
 
-    private suspend fun react(to: Mood) { if (to == Mood.CALM) { mood = Mood.CALM; return }; mood = to; bell = System.nanoTime(); delay(if (to == Mood.HAPPY) 1300 else 900); if (mood == to) mood = Mood.CALM }
+    private suspend fun react(to: Mood) { if (to == Mood.CALM) { mood = Mood.CALM; return }; phraseSeed++; mood = to; bell = System.nanoTime(); delay(if (to == Mood.HAPPY) 1300 else 1000); if (mood == to) mood = Mood.CALM }
 }

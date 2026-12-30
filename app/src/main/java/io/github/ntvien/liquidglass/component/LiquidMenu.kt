@@ -151,11 +151,17 @@ public fun LiquidMenuButton(
     menuWidth: Dp = 250.dp,
     textStyle: TextStyle = TextStyle(fontSize = 16.sp, lineHeight = 21.sp),
     drawTriggerGlass: Boolean = true,
+    onOpenChange: ((Boolean) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val state = remember(scope) { LiquidMenuState(scope) }
+    val latestOnOpenChange by rememberUpdatedState(onOpenChange)
+    val effectiveOpen = state.isOpen && !state.closing
+    androidx.compose.runtime.LaunchedEffect(effectiveOpen) {
+        latestOnOpenChange?.invoke(effectiveOpen)
+    }
     SideEffect {
         state.items = items
         state.haptic = { haptic.performHapticFeedback(it) }
@@ -171,7 +177,7 @@ public fun LiquidMenuButton(
                 indication = null,
                 role = Role.Button,
                 onLongClick = {}, // A hold is consumed without opening the menu on release.
-                onClick = { if (!state.isOpen || state.closing) state.open() },
+                onClick = { if (!state.isOpen || state.closing) state.open() else state.close() },
             )
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
