@@ -927,216 +927,185 @@ fun AccentColorAutoUpdaterDialog(
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val colors = MaterialTheme.colorScheme
+    val useGlass = LocalLiquidGlassEnabled.current && !LocalPureMaterialYou.current && isLiquidGlassSupported()
+    val haze = remember { dev.chrisbanes.haze.HazeState() }
+
     FullWindowDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
             dismissOnBackPress = true,
-            dismissOnClickOutside = true
+            dismissOnClickOutside = false
         )
     ) {
-        val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-        val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-        val backdropColor = if (enableBlur) Color.Black.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.75f)
-
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backdropColor)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onDismiss() },
-            contentAlignment = Alignment.BottomCenter
+                .background(colors.background)
         ) {
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                    .padding(bottom = LocalDialogBottomInset.current)
-                    .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 64.dp)
-                    .height(560.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(
-                        if (enableBlur) surfaceContainerHigh.copy(alpha = 0.96f)
-                        else surfaceContainerHigh
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = statusTop + 74.dp,
+                        bottom = 28.dp
                     )
-                    .border(
-                        1.dp,
-                        if (enableBlur) Color.White.copy(alpha = 0.18f)
-                        else outlineVariant.copy(alpha = 0.35f),
-                        RoundedCornerShape(28.dp)
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {}
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ColorLens,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.betaText("accentColor"),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val dynContext = LocalContext.current
-                            val dynScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(dynContext) else dynamicLightColorScheme(dynContext)
-                            Button(
-                                onClick = {
-                                    onSelectDynamicColor()
-                                    onDismiss()
-                                },
-                                shape = RoundedCornerShape(18.dp),
-                                colors = if (useDynamicColor) {
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = dynScheme.primary,
-                                        contentColor = dynScheme.onPrimary
-                                    )
-                                } else {
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        DynamicWallpaperSwatchPreview()
-                                        Text(
-                                            text = strings.materialYouTitle,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = if (useDynamicColor) FontWeight.Bold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (useDynamicColor) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        AppAccentColor.entries.forEach { accent ->
-                            val isSelected = !useDynamicColor && currentAccent == accent
-                            Button(
-                                onClick = {
-                                    onSelectAccent(accent)
-                                    onDismiss()
-                                },
-                                shape = RoundedCornerShape(18.dp),
-                                colors = if (isSelected) {
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = accent.seedColor,
-                                        contentColor = Color(0xFF0A101D)
-                                    )
-                                } else {
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        AccentColorSwatchPreview(accent = accent)
-                                        Text(
-                                            text = accent.getDisplayName(strings),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
-                                        )
-                                    }
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    OutlinedButton(
-                        onClick = onDismiss,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val dynContext = LocalContext.current
+                    val dynScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(dynContext) else dynamicLightColorScheme(dynContext)
+                    Button(
+                        onClick = { onSelectDynamicColor() },
                         shape = RoundedCornerShape(20.dp),
+                        colors = if (useDynamicColor) {
+                            ButtonDefaults.buttonColors(
+                                containerColor = dynScheme.primary,
+                                contentColor = dynScheme.onPrimary
+                            )
+                        } else {
+                            ButtonDefaults.buttonColors(
+                                containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurface
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(58.dp)
                     ) {
-                        Text(strings.close, style = MaterialTheme.typography.titleSmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                DynamicWallpaperSwatchPreview()
+                                Text(
+                                    text = strings.materialYouTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (useDynamicColor) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (useDynamicColor) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     }
+                }
+
+                AppAccentColor.entries.forEach { accent ->
+                    val isSelected = !useDynamicColor && currentAccent == accent
+                    Button(
+                        onClick = { onSelectAccent(accent) },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = if (isSelected) {
+                            ButtonDefaults.buttonColors(
+                                containerColor = accent.seedColor,
+                                contentColor = Color(0xFF0A101D)
+                            )
+                        } else {
+                            ButtonDefaults.buttonColors(
+                                containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurface
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(58.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                AccentColorSwatchPreview(accent = accent)
+                                Text(
+                                    text = accent.getDisplayName(strings),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Floating Liquid Glass top bar
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .liquidGlassBubble(CircleShape, haze, enableBlur, useGlass)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IosBackChevron(color = colors.onSurface)
+                }
+                Box(
+                    modifier = Modifier
+                        .height(44.dp)
+                        .liquidGlassBubble(RoundedCornerShape(22.dp), haze, enableBlur, useGlass)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = strings.betaText("accentColor"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .liquidGlassBubble(CircleShape, haze, enableBlur, useGlass),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ColorLens,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
             }
         }

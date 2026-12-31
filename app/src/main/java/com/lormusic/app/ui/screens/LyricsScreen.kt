@@ -225,10 +225,33 @@ internal fun LyricsScreen(
                             else -> com.lormusic.app.ui.components.LyricLook(33.sp, 19.sp, .16f)
                         } }
                         when {
-                            isLoading -> Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                ExpressiveLoadingIndicator(size = 58.dp, color = Color.White)
-                                Spacer(Modifier.height(14.dp))
-                                Text(strings.searchingLyrics, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .7f))
+                            isLoading -> {
+                                val searchPhrases = remember {
+                                    listOf(
+                                        "Текст почти готов",
+                                        "Ищем слова",
+                                        "Сверяемся с текстовкой",
+                                        "Заглядываем в архив",
+                                        "Текст загружается",
+                                        "Выстраиваем строки",
+                                        "Слова уже в пути",
+                                        "Слова почти найдены",
+                                        "Загружаем текст",
+                                        "Достаем куплеты"
+                                    )
+                                }
+                                var phraseIdx by remember(song.id) { mutableIntStateOf(kotlin.math.abs(song.id.hashCode()) % searchPhrases.size) }
+                                LaunchedEffect(song.id) {
+                                    while (true) {
+                                        kotlinx.coroutines.delay(1800L)
+                                        phraseIdx = (phraseIdx + 1) % searchPhrases.size
+                                    }
+                                }
+                                Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    ExpressiveLoadingIndicator(size = 58.dp, color = Color.White)
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(searchPhrases[phraseIdx], style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .78f))
+                                }
                             }
                             lyrics.isEmpty() -> Column(modifier.padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Filled.Lyrics, null, tint = Color.White.copy(alpha = .45f), modifier = Modifier.size(48.dp))

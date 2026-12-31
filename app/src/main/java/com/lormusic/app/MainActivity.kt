@@ -206,6 +206,17 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
     var showAccountAuthModal by remember { mutableStateOf(false) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var showDevicesScreen by remember { mutableStateOf(false) }
+    var showFriendsScreen by remember { mutableStateOf(false) }
+    LaunchedEffect(com.lormusic.app.data.LorAccountManager.isLoggedIn) {
+        if (!com.lormusic.app.data.LorAccountManager.isLoggedIn) return@LaunchedEffect
+        while (true) {
+            runCatching {
+                com.lormusic.app.data.LorSocialManager.pollAndNotify(context)
+                com.lormusic.app.data.LorSocialManager.fetchFriends()
+            }
+            kotlinx.coroutines.delay(25_000)
+        }
+    }
     var publicProfileUserId by remember { mutableStateOf<String?>(null) }
     val accountSyncScope = rememberCoroutineScope()
     val lorraineWindow = com.lormusic.app.ui.components.rememberLiquidWindowState(showLorraine)
@@ -637,10 +648,12 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                             }
                             else -> {
                                 AnimatedContent(
-                                    targetState = selectedTab,
+                                    targetState = selectedTab to (isBottomLocalSearchActive && selectedTab == LorTab.LIBRARY),
                                     transitionSpec = {
                                         val navOrder = playerViewModel.navTabOrder.value
-                                        val forward = navOrder.indexOf(targetState) >= navOrder.indexOf(initialState)
+                                        val initIdx = if (initialState.second) navOrder.size else navOrder.indexOf(initialState.first)
+                                        val targetIdx = if (targetState.second) navOrder.size else navOrder.indexOf(targetState.first)
+                                        val forward = targetIdx >= initIdx
                                         val enterSlide = slideInHorizontally(
                                             animationSpec = tween(260, easing = FastOutSlowInEasing),
                                             initialOffsetX = { if (forward) it / 8 else -it / 8 }
@@ -653,9 +666,25 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                     label = "tabTransition"
-                                ) { tab ->
+                                ) { (tab, localSearchOn) ->
                                     when (tab) {
-                                        LorTab.LIBRARY -> LibraryScreen(
+                                        LorTab.LIBRARY -> if (localSearchOn) {
+                                            LocalSearchScreen(
+                                                songs = allSongs.filter { !hiddenSongIds.contains(it.id) },
+                                                currentSong = currentSong,
+                                                isPlaying = isPlaying,
+                                                favoriteIds = favoriteIds,
+                                                hazeState = hazeState,
+                                                enableBlur = effectiveEnableBlur,
+                                                useLiquidGlass = effectiveUseLiquidGlass,
+                                                onPlaySong = { list, idx ->
+                                                    playerViewModel.setQueueAndPlay(list, idx, false)
+                                                },
+                                                onToggleFavorite = playerViewModel::toggleFavorite,
+                                                onSongMoreClick = { songForActionsSheet = it },
+                                                onClose = { isBottomLocalSearchActive = false }
+                                            )
+                                        } else LibraryScreen(
                                             expressiveHeader = playerViewModel.expressiveHeader.value,
                                             songs = allSongs,
                                             currentSong = currentSong,
@@ -812,6 +841,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                 onOpenAccountAuth = { showAccountAuthModal = true },
                                                 onOpenProfileEditor = { showProfileEditor = true },
                                                 onOpenDevices = { showDevicesScreen = true },
+                                                onOpenFriends = { showFriendsScreen = true },
                                                 onSyncLibraryNow = {
                                                     accountSyncScope.launch {
                                                         com.lormusic.app.data.LorCloudSync.pushLibrary(context)
@@ -1223,6 +1253,7 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                                                         selected = selectedTab,
                                                         onSelect = { tab ->
                                                             selectedTab = tab
+                                                            isBottomLocalSearchActive = false
                                                         },
                                                         hazeState = hazeState,
                                                         enableBlur = effectiveEnableBlur,
@@ -1920,6 +1951,33 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                             }
                         }
                     }
+                )
+            }
+        }
+
+        if (showFriendsScreen) {
+            var friendsBackProgress by remember { mutableFloatStateOf(0f) }
+            BackHandler(previewOverride = { friendsBackProgress = it }, enabled = true) { showFriendsScreen = false }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .backPreviewTransform { friendsBackProgress }
+            ) {
+                com.lormusic.app.ui.screens.FriendsScreen(
+                    enableBlur = effectiveEnableBlur,
+                    useLiquidGlass = effectiveUseLiquidGlass,
+                    onOpenUserProfile = { uid ->
+                        showFriendsScreen = false
+                        publicProfileUserId = uid
+                    },
+                    onPlaySharedTrack = { s ->
+                        playerViewModel.playSong(s)
+                    },
+                    onOpenSharedArtist = { artist ->
+                        showFriendsScreen = false
+                        playerViewModel.openArtistProfile(artist)
+                    },
+                    onClose = { showFriendsScreen = false }
                 )
             }
         }

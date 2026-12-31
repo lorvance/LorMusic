@@ -184,6 +184,13 @@ fun ArtistProfileDialog(
     if (selectedAlbum == null) {
         BackHandler(previewOverride = { artistBackProgress = it }) { onDismiss() }
     }
+    var showShareArtist by remember { mutableStateOf(false) }
+    if (showShareArtist) {
+        LorShareBottomSheet(
+            target = LorShareTarget.Artist(artistName, avatarUrl, artistName),
+            onDismiss = { showShareArtist = false }
+        )
+    }
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -191,6 +198,21 @@ fun ArtistProfileDialog(
         color = MaterialTheme.colorScheme.background
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            if (selectedAlbum == null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 10.dp, end = 14.dp)
+                        .size(44.dp)
+                        .liquidGlassBubble(CircleShape, miniPlayerHazeState, enableBlur, useLiquidGlass)
+                        .clip(CircleShape)
+                        .clickable { showShareArtist = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(LorIcons.Share, contentDescription = strings.share, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+                }
+            }
             AnimatedContent(
                 targetState = selectedAlbum,
                 transitionSpec = {
@@ -466,7 +488,7 @@ fun ArtistProfileDialog(
                                                 modifier = Modifier.size(34.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Filled.MoreVert,
+                                                    imageVector = Icons.Filled.MoreHoriz,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                                     modifier = Modifier.size(19.dp)

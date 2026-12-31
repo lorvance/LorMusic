@@ -100,6 +100,16 @@ data class LorPublicUser(
 }
 
 @androidx.compose.runtime.Immutable
+data class CommentReader(
+    val userId: String,
+    val nickname: String,
+    val username: String,
+    val avatarUrl: String,
+    val identiconId: Int,
+    val readAt: Long
+)
+
+@androidx.compose.runtime.Immutable
 data class NewsComment(
     val id: String,
     val postId: String,
@@ -123,7 +133,9 @@ data class NewsComment(
     val voiceWaveform: List<Int> = emptyList(),
     val fileUrl: String = "",
     val fileName: String = "",
-    val fileSize: Long = 0L
+    val fileSize: Long = 0L,
+    val editedAt: Long = 0L,
+    val readBy: List<CommentReader> = emptyList()
 )
 
 @androidx.compose.runtime.Immutable
@@ -740,13 +752,47 @@ object LorAccountManager {
                         voiceWaveform = o.optString("voice_waveform", "").split(",").mapNotNull { it.trim().toIntOrNull() },
                         fileUrl = o.optString("file_url", ""),
                         fileName = o.optString("file_name", ""),
-                        fileSize = o.optLong("file_size", 0L)
+                        fileSize = o.optLong("file_size", 0L),
+                        editedAt = o.optLong("edited_at", 0L),
+                        readBy = run {
+                            val rArr = o.optJSONArray("read_by")
+                            if (rArr == null) emptyList()
+                            else List(rArr.length()) { ri ->
+                                val ro = rArr.getJSONObject(ri)
+                                CommentReader(
+                                    userId = ro.optString("user_id"),
+                                    nickname = ro.optString("nickname").ifBlank { ro.optString("username", "LorMusic") },
+                                    username = ro.optString("username"),
+                                    avatarUrl = ro.optString("avatar_url"),
+                                    identiconId = ro.optInt("identicon_id", 1).coerceIn(1, 6),
+                                    readAt = ro.optLong("read_at", 0L)
+                                )
+                            }
+                        }
                     )
                 }
             } finally {
                 conn.disconnect()
             }
         }.getOrDefault(emptyList())
+    }
+
+    suspend fun markNewsCommentsRead(postId: String) = withContext(Dispatchers.IO) {
+        val origin = serverOrigin()
+        val tok = token.orEmpty()
+        if (origin.isBlank() || tok.isBlank() || postId.isBlank()) return@withContext
+        runCatching {
+            val conn = (URL("$origin/news/comments/read").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 6000
+                readTimeout = 8000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $tok")
+                outputStream.use { it.write(JSONObject().put("post_id", postId).toString().toByteArray(Charsets.UTF_8)) }
+            }
+            try { conn.responseCode } finally { conn.disconnect() }
+        }
     }
 
     suspend fun postNewsComment(

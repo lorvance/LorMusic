@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.boundsInRoot
@@ -169,7 +170,7 @@ fun SongRow(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.MoreVert,
+                        imageVector = Icons.Filled.MoreHoriz,
                         contentDescription = strings.more,
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )
@@ -204,6 +205,7 @@ fun SongActionsBottomSheet(
 ) {
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showCustomShare by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -257,12 +259,14 @@ fun SongActionsBottomSheet(
             .border(1.dp, scheme.outlineVariant.copy(alpha = 0.30f), shape)
     }
 
-    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val pivot = remember { mutableStateOf(TransformOrigin(1f, 0f)) }
+    val density = LocalDensity.current
+    val gap = with(density) { 8.dp.roundToPx() }
     val anchorRect = remember(song.id) { SongActionAnchor.bounds }
-    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var menuSize by remember { mutableStateOf(IntSize.Zero) }
+    var dismissRequested by remember { mutableStateOf(false) }
+    val morphAnim = remember(song.id) { androidx.compose.animation.core.Animatable(0f) }
+
     val menuOffset = remember(containerSize, menuSize, anchorRect, gap) {
         if (containerSize.width == 0 || menuSize.width == 0) {
             IntOffset(0, 0)
@@ -280,15 +284,30 @@ fun SongActionsBottomSheet(
             val y = (if (below + menuSize.height <= containerSize.height - gap) below
                 else ref.top - menuSize.height - gap)
                 .coerceIn(gap, (containerSize.height - menuSize.height - gap).coerceAtLeast(gap))
-            pivot.value = TransformOrigin(
-                ((ref.center.x - x).toFloat() / menuSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                ((ref.center.y - y).toFloat() / menuSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-            )
             IntOffset(x, y)
         }
     }
 
-    BackHandler(enabled = true) { onDismiss() }
+    val morphScope = rememberCoroutineScope()
+    fun triggerDismiss() {
+        if (dismissRequested) return
+        dismissRequested = true
+        morphScope.launch {
+            morphAnim.animateTo(0f, tween(durationMillis = 190))
+            onDismiss()
+        }
+    }
+
+    LaunchedEffect(menuSize.width > 0 && containerSize.width > 0) {
+        if (menuSize.width > 0 && containerSize.width > 0 && !dismissRequested) {
+            morphAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f)
+            )
+        }
+    }
+
+    BackHandler(enabled = true) { triggerDismiss() }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -296,24 +315,43 @@ fun SongActionsBottomSheet(
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss
+                onClick = { triggerDismiss() }
             )
     ) {
-        AnimatedVisibility(
-            visibleState = visible,
-            enter = fadeIn(tween(120)) + scaleIn(
-                spring(dampingRatio = .86f, stiffness = 580f),
-                initialScale = .14f,
-                transformOrigin = pivot.value
-            ),
-            exit = fadeOut(tween(110)) + scaleOut(
-                tween(150),
-                targetScale = .72f,
-                transformOrigin = pivot.value
-            ),
+        val p = morphAnim.value.coerceIn(0f, 1.06f)
+        val measured = menuSize.width > 0 && containerSize.width > 0
+        val startRect = anchorRect ?: IntRect(
+            (containerSize.width - gap * 6).coerceAtLeast(0),
+            (containerSize.height / 3).coerceAtLeast(0),
+            (containerSize.width - gap * 2).coerceAtLeast(40),
+            (containerSize.height / 3 + gap * 4).coerceAtLeast(40)
+        )
+        val curX = if (showDeleteConfirm && measured) {
+            ((containerSize.width - menuSize.width) / 2).coerceAtLeast(gap)
+        } else if (measured) {
+            (startRect.left + (menuOffset.x - startRect.left) * p).roundToInt()
+        } else menuOffset.x
+        val curY = if (showDeleteConfirm && measured) {
+            ((containerSize.height - menuSize.height) / 2).coerceAtLeast(gap)
+        } else if (measured) {
+            (startRect.top + (menuOffset.y - startRect.top) * p).roundToInt()
+        } else menuOffset.y
+        val minScaleX = if (measured) (startRect.width.coerceAtLeast(36).toFloat() / menuSize.width.coerceAtLeast(1)).coerceIn(0.12f, 0.45f) else 0.15f
+        val minScaleY = if (measured) (startRect.height.coerceAtLeast(36).toFloat() / menuSize.height.coerceAtLeast(1)).coerceIn(0.08f, 0.35f) else 0.10f
+        val curScaleX = minScaleX + (1f - minScaleX) * p
+        val curScaleY = minScaleY + (1f - minScaleY) * p
+        val contentAlpha = ((p - 0.18f) / 0.72f).coerceIn(0f, 1f)
+
+        Box(
             modifier = Modifier
-                .offset { menuOffset }
+                .offset { IntOffset(curX, curY) }
                 .onSizeChanged { menuSize = it }
+                .graphicsLayer {
+                    scaleX = curScaleX
+                    scaleY = curScaleY
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    alpha = if (measured) (p * 4f).coerceIn(0f, 1f) else 0f
+                }
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
@@ -343,6 +381,7 @@ fun SongActionsBottomSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .graphicsLayer { alpha = contentAlpha }
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 8.dp)
                 ) {
@@ -717,12 +756,8 @@ fun SongActionsBottomSheet(
                                     onDismiss()
                                 }
                             }
-                            if (shareUrl != null) {
-                                PopupMenuRow(Icons.Outlined.Share, strings.shareSong) {
-                                    if (scShareUrl != null) SoundCloudRepository.shareSongLink(context, song)
-                                    else YouTubeMusicRepository.shareSongLink(context, song)
-                                    onDismiss()
-                                }
+                            PopupMenuRow(com.lormusic.app.ui.components.LorIcons.Share, strings.shareSong) {
+                                showCustomShare = true
                             }
                             if (onDeleteFromDevice != null && !isRemote) {
                                 PopupMenuRow(Icons.Outlined.DeleteOutline, strings.deleteFromDevice, tint = deleteRed) {
@@ -735,6 +770,15 @@ fun SongActionsBottomSheet(
             }
             }
         }
+    }
+    if (showCustomShare) {
+        LorShareBottomSheet(
+            target = LorShareTarget.Track(song, shareUrl),
+            onDismiss = {
+                showCustomShare = false
+                onDismiss()
+            }
+        )
     }
 }
 

@@ -2212,7 +2212,7 @@ fun LorProfileEditScreen(
                             .clickable { showMoreMenu = !showMoreMenu },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = null, tint = colors.onSurface)
+                        Icon(Icons.Filled.MoreHoriz, contentDescription = null, tint = colors.onSurface)
                     }
                 }
             }
@@ -2495,11 +2495,11 @@ fun LorDevicesScreen(
                                         modifier = Modifier.size(38.dp),
                                         drawTriggerGlass = false
                                     ) {
-                                        Icon(Icons.Filled.MoreVert, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Filled.MoreHoriz, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                     }
                                 } else {
                                     IconButton(onClick = { rowMenuOpen = true }, modifier = Modifier.size(38.dp)) {
-                                        Icon(Icons.Filled.MoreVert, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Filled.MoreHoriz, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                     }
                                     DropdownMenu(expanded = rowMenuOpen, onDismissRequest = { rowMenuOpen = false }) {
                                         DropdownMenuItem(
@@ -2897,6 +2897,163 @@ fun LorPublicProfileScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurface
                                 )
+                            }
+                        }
+                    }
+
+                    // Friend action button (Add / Pending / Accept / Chat)
+                    if (LorAccountManager.isLoggedIn && LorAccountManager.currentUser?.id != u.id) {
+                        val friendScope = rememberCoroutineScope()
+                        var friendStatus by remember(u.id) { mutableStateOf("loading") }
+                        var friendBusy by remember(u.id) { mutableStateOf(false) }
+                        var openDirectChat by remember(u.id) { mutableStateOf(false) }
+                        LaunchedEffect(u.id) {
+                            friendStatus = com.lormusic.app.data.LorSocialManager.getFriendStatus(u.id)
+                        }
+                        if (openDirectChat) {
+                            val peerObj = remember(u) {
+                                com.lormusic.app.data.LorFriendUser(
+                                    id = u.id,
+                                    publicId = u.publicId,
+                                    nickname = u.displayName,
+                                    username = u.username,
+                                    avatarUrl = u.avatarUrl,
+                                    identiconId = u.identiconId,
+                                    badges = u.badges,
+                                    nickColorStart = u.nickColorStart,
+                                    nickColorMid = u.nickColorMid,
+                                    nickColorEnd = u.nickColorEnd
+                                )
+                            }
+                            androidx.compose.ui.window.Dialog(
+                                onDismissRequest = { openDirectChat = false },
+                                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+                            ) {
+                                FriendChatScreen(
+                                    peer = peerObj,
+                                    enableBlur = enableBlur,
+                                    useLiquidGlass = useLiquidGlass,
+                                    onOpenProfile = { openDirectChat = false },
+                                    onPlaySharedTrack = { s ->
+                                        onPlayFavTrack(
+                                            com.lormusic.app.data.LorFavTrack(
+                                                id = s.id,
+                                                title = s.title,
+                                                artist = s.artist,
+                                                album = s.album,
+                                                durationMs = s.durationMs,
+                                                uri = s.uri,
+                                                albumArtUri = s.albumArtUri,
+                                                isRemoteYt = s.isRemoteYt,
+                                                isRemoteSc = s.isRemoteSc
+                                            )
+                                        )
+                                    },
+                                    onOpenSharedArtist = {},
+                                    onClose = { openDirectChat = false }
+                                )
+                            }
+                        }
+                        if (friendStatus != "loading" && friendStatus != "self") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                when (friendStatus) {
+                                    "friends" -> {
+                                        Button(
+                                            enabled = !friendBusy,
+                                            onClick = { openDirectChat = true },
+                                            shape = RoundedCornerShape(18.dp),
+                                            modifier = Modifier.weight(1f).height(46.dp)
+                                        ) {
+                                            Icon(Icons.Filled.ChatBubbleOutline, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(com.lormusic.app.model.betaText("Написать", "Message", "Написати", "Nachricht", "Wiadomość"), fontWeight = FontWeight.SemiBold)
+                                        }
+                                        OutlinedIconButton(
+                                            enabled = !friendBusy,
+                                            onClick = {
+                                                friendBusy = true
+                                                friendScope.launch {
+                                                    com.lormusic.app.data.LorSocialManager.removeFriend(u.id).onSuccess { friendStatus = it }
+                                                    friendBusy = false
+                                                }
+                                            },
+                                            modifier = Modifier.size(46.dp)
+                                        ) {
+                                            Icon(Icons.Filled.PersonRemove, null, tint = colors.error, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                    "pending_in" -> {
+                                        Button(
+                                            enabled = !friendBusy,
+                                            onClick = {
+                                                friendBusy = true
+                                                friendScope.launch {
+                                                    com.lormusic.app.data.LorSocialManager.respondFriendRequest(u.id, accept = true).onSuccess { friendStatus = it }
+                                                    friendBusy = false
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(18.dp),
+                                            modifier = Modifier.weight(1f).height(46.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(com.lormusic.app.model.betaText("Принять заявку", "Accept request", "Прийняти заявку", "Anfrage annehmen", "Akceptuj"), fontWeight = FontWeight.SemiBold)
+                                        }
+                                        OutlinedButton(
+                                            enabled = !friendBusy,
+                                            onClick = {
+                                                friendBusy = true
+                                                friendScope.launch {
+                                                    com.lormusic.app.data.LorSocialManager.respondFriendRequest(u.id, accept = false).onSuccess { friendStatus = it }
+                                                    friendBusy = false
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(18.dp),
+                                            modifier = Modifier.height(46.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Close, null, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    "pending_out" -> {
+                                        FilledTonalButton(
+                                            enabled = !friendBusy,
+                                            onClick = {
+                                                friendBusy = true
+                                                friendScope.launch {
+                                                    com.lormusic.app.data.LorSocialManager.removeFriend(u.id).onSuccess { friendStatus = it }
+                                                    friendBusy = false
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(18.dp),
+                                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Schedule, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(com.lormusic.app.model.betaText("Запрос отправлен • Отменить", "Request sent • Cancel", "Запит надіслано • Скасувати", "Anfrage gesendet • Abbrechen", "Wysłano • Anuluj"), fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    else -> {
+                                        Button(
+                                            enabled = !friendBusy,
+                                            onClick = {
+                                                friendBusy = true
+                                                friendScope.launch {
+                                                    com.lormusic.app.data.LorSocialManager.sendFriendRequest(u.id).onSuccess { friendStatus = it }
+                                                    friendBusy = false
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(18.dp),
+                                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                                        ) {
+                                            Icon(Icons.Filled.PersonAdd, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(com.lormusic.app.model.betaText("Добавить в друзья", "Add friend", "Додати в друзі", "Freund hinzufügen", "Dodaj znajomego"), fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

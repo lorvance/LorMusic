@@ -1,5 +1,7 @@
 package com.lormusic.app.ui.components
 
+import androidx.compose.material.icons.filled.MoreHoriz
+
 import com.lormusic.app.ui.components.BlurredDialog as Dialog
 import io.github.ntvien.liquidglass.liquidGlass as systemLiquidGlass
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -44,7 +46,7 @@ val LocalMaterialArrows = staticCompositionLocalOf { false }
 @Composable
 fun LegacyScreenHeader(title: String, onBack: () -> Unit, onAction: () -> Unit,
     hazeState: HazeState?, enableBlur: Boolean, useLiquidGlass: Boolean,
-    actionIcon: ImageVector = Icons.Filled.MoreVert, actionLabel: String = LocalStrings.current.actions,
+    actionIcon: ImageVector = Icons.Filled.MoreHoriz, actionLabel: String = LocalStrings.current.actions,
     applyStatusInsets: Boolean = true, plainHeader: Boolean = false, buttonTint: Color? = null) {
     val topScrimColor = MaterialTheme.colorScheme.background
     val pureMy = LocalPureMaterialYou.current

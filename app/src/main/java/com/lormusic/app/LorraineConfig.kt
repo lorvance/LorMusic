@@ -95,6 +95,47 @@ data class LorraineLimitsSnapshot(
     val isLimited: Boolean get() = isHourlyExhausted || isThreeDayExhausted
 }
 
+enum class LorraineServerModel(
+    val id: String,
+    val shortName: String,
+    val titleRu: String,
+    val titleEn: String,
+    val descRu: String,
+    val descEn: String
+) {
+    GEMMA_2_9B(
+        id = "gemma-2-9b",
+        shortName = "Gemma 2",
+        titleRu = "Gemma 2 9B",
+        titleEn = "Gemma 2 9B",
+        descRu = "Локальная модель на сервере LorMusic",
+        descEn = "Local model on LorMusic server"
+    ),
+    GPT_OSS(
+        id = "gpt-oss-120b",
+        shortName = "GPT-OSS",
+        titleRu = "GPT-OSS",
+        titleEn = "GPT-OSS",
+        descRu = "Быстрая облачная модель",
+        descEn = "Fast cloud model"
+    );
+
+    fun title(lang: String): String = if (lang.equals("en", true)) titleEn else titleRu
+    fun desc(lang: String): String = when (lang.lowercase()) {
+        "en" -> descEn
+        "uk" -> if (this == GEMMA_2_9B) "Локальна модель на сервері LorMusic" else "Швидка хмарна модель"
+        "de" -> if (this == GEMMA_2_9B) "Lokales Modell auf dem LorMusic-Server" else "Schnelles Cloud-Modell"
+        "pl" -> if (this == GEMMA_2_9B) "Lokalny model na serwerze LorMusic" else "Szybki model chmurowy"
+        "kk" -> if (this == GEMMA_2_9B) "LorMusic серверіндегі локалды модель" else "Жылдам бұлтты модель"
+        else -> descRu
+    }
+
+    companion object {
+        fun fromId(raw: String?): LorraineServerModel =
+            entries.firstOrNull { it.id == raw } ?: GPT_OSS
+    }
+}
+
 enum class LorraineReasoningLevel(
     val id: String,
     val labelRu: String,
@@ -201,6 +242,8 @@ object LorraineStore {
         private set
     var reasoningLevel by mutableStateOf(LorraineReasoningLevel.MEDIUM)
         private set
+    var selectedServerModel by mutableStateOf(LorraineServerModel.GPT_OSS)
+        private set
     private var shortUsedTokens by mutableStateOf(0)
     private var shortWindowResetAt by mutableStateOf(0L)
     private var longUsedTokens by mutableStateOf(0)
@@ -224,6 +267,7 @@ object LorraineStore {
             memories = decodeStringList(p.getString("memories", "[]"))
             limitsIntroSeen = p.getBoolean("limits_intro_seen_v192", false)
             reasoningLevel = LorraineReasoningLevel.fromId(p.getString("reasoning_level", "medium"))
+            selectedServerModel = LorraineServerModel.fromId(p.getString("server_model", "gpt-oss-120b"))
         }
         shortUsedTokens = p.getInt(limitKey("short_used_tokens", accKey), 0).coerceAtLeast(0)
         shortWindowResetAt = p.getLong(limitKey("short_window_reset_at", accKey), 0L)
@@ -400,6 +444,12 @@ object LorraineStore {
         ensureLoaded(context)
         reasoningLevel = level
         prefs(context).edit().putString("reasoning_level", level.id).apply()
+    }
+
+    fun updateSelectedServerModel(context: Context, model: LorraineServerModel) {
+        ensureLoaded(context)
+        selectedServerModel = model
+        prefs(context).edit().putString("server_model", model.id).apply()
     }
 
     fun markChatInteraction(context: Context, onHome: Boolean) {

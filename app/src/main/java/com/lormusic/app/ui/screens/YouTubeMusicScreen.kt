@@ -1718,7 +1718,7 @@ private fun YtRecentGridItem(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                    imageVector = Icons.Filled.MoreHoriz,
                     contentDescription = strings.songActions,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                     modifier = Modifier.size(20.dp)
@@ -3117,60 +3117,23 @@ internal fun YtSongRowWithDownload(
                 }
             }
 
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = strings.favorites,
-                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
+            var moreBounds by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
             IconButton(
                 onClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    if (song.uri.startsWith("sc://") || song.id.startsWith("sc_")) {
-                        com.lormusic.app.data.SoundCloudRepository.shareSongLink(context, song)
-                    } else {
-                        YouTubeMusicRepository.shareSongLink(context, song)
-                    }
+                    com.lormusic.app.ui.components.SongActionAnchor.bounds = moreBounds
+                    onMoreClick()
                 },
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier
+                    .size(36.dp)
+                    .onGloballyPositioned {
+                        val r = it.boundsInRoot()
+                        moreBounds = androidx.compose.ui.unit.IntRect(
+                            r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()
+                        )
+                    }
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Share,
-                    contentDescription = strings.shareSongLink,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onDownload,
-                enabled = !isDownloading,
-                modifier = Modifier.size(36.dp)
-            ) {
-                if (isDownloading) {
-                    ExpressiveLoadingIndicator(size = 22.dp)
-                } else {
-                    Icon(
-                        imageVector = if (song.isLocal) Icons.Filled.DownloadDone else Icons.Filled.Download,
-                        contentDescription = strings.downloadTrack,
-                        tint = if (song.isLocal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onMoreClick,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                    imageVector = Icons.Filled.MoreHoriz,
                     contentDescription = strings.more,
                     modifier = Modifier.size(20.dp)
                 )

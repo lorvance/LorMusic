@@ -59,7 +59,7 @@ fun ExpressiveHeaderBackground(modifier: Modifier = Modifier) {
 
 @Composable
 fun ExpressiveScreenHeader(title: String, onBack: () -> Unit, onAction: () -> Unit,
-    actionIcon: ImageVector = Icons.Filled.MoreVert, actionLabel: String = LocalStrings.current.actions,
+    actionIcon: ImageVector = Icons.Filled.MoreHoriz, actionLabel: String = LocalStrings.current.actions,
     modifier: Modifier = Modifier, applyStatusInsets: Boolean = true) {
     val colors = expressiveColors()
     Box(modifier.fillMaxWidth()) {

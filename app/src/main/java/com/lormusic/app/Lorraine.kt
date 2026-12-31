@@ -104,12 +104,30 @@ private data class Command(val action: String, val argument: String = "", val re
 
 private enum class LorraineStatus {
     NONE,
+    STARTING_MODEL,
     THINKING,
     ANALYZING_IMAGE,
     SEARCHING_WEB,
     MATCHING_GITHUB_URL,
     STUDYING_GITHUB_REPO,
     STUDYING_GITHUB_USER
+}
+
+private suspend fun isGemmaModelReady(endpoint: String): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val base = endpoint.substringBefore("/v1/chat/completions").trimEnd('/')
+        val conn = URL("$base/v1/model/status?model=gemma2").openConnection() as HttpsURLConnection
+        conn.connectTimeout = 4000
+        conn.readTimeout = 4000
+        conn.requestMethod = "GET"
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching false
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(body).optString("status") == "ready"
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
 }
 
 private fun buildExtraSystemPrompt(
@@ -237,7 +255,9 @@ private suspend fun askLorraine(
             LorraineStore.customModel.ifBlank {
                 if (imageDataUris.isNotEmpty()) provider.defaultVisionModel else provider.defaultModel
             }
-        } else "gpt-oss-120b"
+        } else {
+            LorraineStore.selectedServerModel.id
+        }
 
         val request = JSONObject()
             .put("model", chosenModel)
@@ -250,8 +270,8 @@ private suspend fun askLorraine(
         val connection = url.openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = 12000
-            connection.readTimeout = 90000
+            connection.connectTimeout = 15000
+            connection.readTimeout = if (chosenModel.startsWith("gemma")) 180000 else 90000
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("X-App-Version", BuildConfig.VERSION_NAME)
@@ -705,6 +725,11 @@ internal fun LorraineScreen(
                             }
                         }
                         busyStatus = LorraineStatus.THINKING
+                    }
+                }
+                if (local.action == "chat" && !LorraineStore.isUsingOwnKey() && LorraineStore.selectedServerModel == LorraineServerModel.GEMMA_2_9B && imageDataUris.isEmpty()) {
+                    if (!isGemmaModelReady(endpoint)) {
+                        busyStatus = LorraineStatus.STARTING_MODEL
                     }
                 }
                 var answer = if (local.action != "chat") local else askLorraine(endpoint, request, language, imageDataUris, webContext = preContext, appContext = liveAppContext, reasoningLevel = reasoningLevel)
@@ -1237,11 +1262,14 @@ internal fun LorraineScreen(
                                 ) {
                                     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Icon(painterResource(R.drawable.ic_lorraine), null, Modifier.parallax(8.dp, lean = 12f).size(60.dp), tint = colors.onSurface)
-                                        Spacer(Modifier.height(20.dp))
-                                        RisingText(greeting?.first ?: emptyTitle, color = colors.onBackground, style = MaterialTheme.typography.headlineSmall,
-                                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                                        Spacer(Modifier.height(8.dp))
-                                        RisingText(greeting?.second ?: emptySubtitle, color = colors.onSurfaceVariant, style = LocalTextStyle.current, textAlign = TextAlign.Center, wait = 520)
+                                        Spacer(Modifier.height(18.dp))
+                                        val userNick = com.lormusic.app.data.LorAccountManager.currentUser?.nickname
+                                            ?.ifBlank { com.lormusic.app.data.LorAccountManager.currentUser?.username.orEmpty() }
+                                            .orEmpty()
+                                        LorraineNewYearGreeting(
+                                            language = language,
+                                            nickname = userNick
+                                        )
                                     }
                                 }
                             } else {
@@ -1420,6 +1448,14 @@ internal fun LorraineScreen(
                                     if (busy) {
                                         item(key = "lorraine_thinking_status") {
                                             val statusText = when (busyStatus) {
+                                                LorraineStatus.STARTING_MODEL -> when (language) {
+                                                    "en" -> "Starting model…"
+                                                    "uk" -> "Вмикаємо модель…"
+                                                    "de" -> "Modell wird gestartet…"
+                                                    "pl" -> "Uruchamianie modelu…"
+                                                    "kk" -> "Модель қосылуда…"
+                                                    else -> "Включаем модель…"
+                                                }
                                                 LorraineStatus.ANALYZING_IMAGE -> when (language) {
                                                     "ru" -> "Изучаю изображение"
                                                     "kk" -> "Суретті зерттеп жатырмын"
@@ -1512,40 +1548,45 @@ internal fun LorraineScreen(
                             .topBackdropBlur(haze, colors.background))
                         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().height(62.dp).padding(horizontal = 16.dp),
                             contentAlignment = Alignment.Center) {
+                            val selectedServerModel = LorraineStore.selectedServerModel
                             Row(
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .height(46.dp)
-                                    .bubble(CircleShape),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.align(Alignment.CenterStart),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                IconButton(
-                                    onClick = { if (drawer.isOpen) scope.launch { drawer.close() } else close() },
-                                    modifier = Modifier.size(46.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .height(46.dp)
+                                        .bubble(CircleShape),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CompositionLocalProvider(LocalMaterialArrows provides materialArrows) {
-                                        IosBackChevron(color = colors.onBackground)
+                                    IconButton(
+                                        onClick = { if (drawer.isOpen) scope.launch { drawer.close() } else close() },
+                                        modifier = Modifier.size(46.dp)
+                                    ) {
+                                        CompositionLocalProvider(LocalMaterialArrows provides materialArrows) {
+                                            IosBackChevron(color = colors.onBackground)
+                                        }
+                                    }
+                                    Box(
+                                        Modifier
+                                            .width(1.dp)
+                                            .height(22.dp)
+                                            .background(colors.onBackground.copy(alpha = 0.18f))
+                                    )
+                                    IconButton(
+                                        onClick = { showLimitsSheet = true },
+                                        modifier = Modifier.size(46.dp)
+                                    ) {
+                                        LorraineLimitsIcon(
+                                            hourlyRemaining = limitsSnap.hourlyRemainingFraction,
+                                            threeDayRemaining = limitsSnap.threeDayRemainingFraction,
+                                            color = if (limitsSnap.isLimited) colors.error else colors.onBackground,
+                                            modifier = Modifier.size(22.dp)
+                                        )
                                     }
                                 }
-                                Box(
-                                    Modifier
-                                        .width(1.dp)
-                                        .height(22.dp)
-                                        .background(colors.onBackground.copy(alpha = 0.18f))
-                                )
-                                IconButton(
-                                    onClick = { showLimitsSheet = true },
-                                    modifier = Modifier.size(46.dp)
-                                ) {
-                                    LorraineLimitsIcon(
-                                        hourlyRemaining = limitsSnap.hourlyRemainingFraction,
-                                        threeDayRemaining = limitsSnap.threeDayRemainingFraction,
-                                        color = if (limitsSnap.isLimited) colors.error else colors.onBackground,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Box(modifier = Modifier.align(Alignment.Center)) {
+                                // Gemini-style borderless model + reasoning trigger on the left
                                 val arrowRot by animateFloatAsState(
                                     targetValue = if (showReasoningMenu) 180f else 0f,
                                     animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
@@ -1553,24 +1594,30 @@ internal fun LorraineScreen(
                                 )
                                 Row(
                                     modifier = Modifier
-                                        .height(42.dp)
-                                        .bubble(CircleShape)
-                                        .clip(CircleShape)
+                                        .clip(RoundedCornerShape(12.dp))
                                         .clickable(enabled = !busy) { showReasoningMenu = !showReasoningMenu }
-                                        .padding(horizontal = 14.dp),
+                                        .padding(horizontal = 6.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = reasoningLevel.label(language),
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = selectedServerModel.shortName,
+                                        style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = colors.onBackground
+                                        color = colors.onBackground,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = reasoningLevel.label(language),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Normal,
+                                        color = colors.onBackground.copy(alpha = 0.62f),
+                                        maxLines = 1
                                     )
                                     Icon(
                                         imageVector = Icons.Filled.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = colors.onBackground.copy(alpha = 0.75f),
+                                        tint = colors.onBackground.copy(alpha = 0.68f),
                                         modifier = Modifier
                                             .size(18.dp)
                                             .graphicsLayer { rotationZ = arrowRot }
@@ -1627,22 +1674,29 @@ internal fun LorraineScreen(
                             visible = showReasoningMenu,
                             enter = fadeIn(tween(180)) + scaleIn(
                                 initialScale = 0.88f,
-                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                transformOrigin = TransformOrigin(0.25f, 0f),
                                 animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f)
                             ),
                             exit = fadeOut(tween(140)) + scaleOut(
                                 targetScale = 0.90f,
-                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                transformOrigin = TransformOrigin(0.25f, 0f),
                                 animationSpec = tween(140)
                             ),
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
+                                .align(Alignment.TopStart)
                                 .statusBarsPadding()
-                                .padding(top = 60.dp)
+                                .padding(start = 52.dp, top = 58.dp)
                         ) {
+                            var expandReasoning by remember { mutableStateOf(false) }
+                            val subArrowRot by animateFloatAsState(
+                                targetValue = if (expandReasoning) 180f else 0f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                                label = "subReasoningArrow"
+                            )
+                            val curModel = LorraineStore.selectedServerModel
                             Column(
                                 modifier = Modifier
-                                    .widthIn(min = 250.dp, max = 290.dp)
+                                    .widthIn(min = 264.dp, max = 304.dp)
                                     .clip(RoundedCornerShape(26.dp))
                                     .then(
                                         if (enableBlur) {
@@ -1650,75 +1704,141 @@ internal fun LorraineScreen(
                                                 state = haze,
                                                 style = dev.chrisbanes.haze.HazeStyle(
                                                     backgroundColor = colors.surfaceContainerHigh,
-                                                    blurRadius = 26.dp,
-                                                    tint = dev.chrisbanes.haze.HazeTint(colors.surfaceContainerHigh.copy(alpha = 0.72f))
+                                                    blurRadius = 28.dp,
+                                                    tint = dev.chrisbanes.haze.HazeTint(colors.surfaceContainerHigh.copy(alpha = 0.82f))
                                                 )
                                             )
                                         } else {
                                             Modifier.background(colors.surfaceContainerHigh)
                                         }
                                     )
-                                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
                                     .padding(vertical = 10.dp)
                             ) {
-                                Text(
-                                    text = when (language.lowercase()) {
-                                        "en" -> "Reasoning level"
-                                        "uk" -> "Рівень міркувань"
-                                        "de" -> "Denktiefe"
-                                        "pl" -> "Poziom rozumowania"
-                                        "kk" -> "Ойлау деңгейі"
-                                        else -> "Уровень рассуждений"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
-                                )
-                                LorraineReasoningLevel.entries.forEachIndexed { idx, level ->
-                                    val selected = level == reasoningLevel
+                                LorraineServerModel.entries.forEach { mdl ->
+                                    val isSel = mdl == curModel
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                LorraineStore.updateReasoningLevel(context, level)
+                                                LorraineStore.updateSelectedServerModel(context, mdl)
                                                 showReasoningMenu = false
                                             }
-                                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
+                                        Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                            if (isSel) {
+                                                Icon(Icons.Filled.Check, null, tint = colors.onSurface, modifier = Modifier.size(19.dp))
+                                            }
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = level.label(language),
+                                                text = mdl.title(language),
                                                 style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) colors.primary else colors.onSurface
+                                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = colors.onSurface
                                             )
                                             Text(
-                                                text = level.desc(language),
+                                                text = mdl.desc(language),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.onSurfaceVariant
                                             )
                                         }
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = null,
-                                                tint = colors.primary,
-                                                modifier = Modifier.size(20.dp)
+                                    }
+                                }
+                                HorizontalDivider(
+                                    color = colors.outlineVariant.copy(alpha = 0.30f),
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expandReasoning = !expandReasoning }
+                                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Spacer(Modifier.size(20.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = when (language.lowercase()) {
+                                                "en" -> "Reasoning level"
+                                                "uk" -> "Рівень міркувань"
+                                                "de" -> "Denktiefe"
+                                                "pl" -> "Poziom rozumowania"
+                                                "kk" -> "Ойлау деңгейі"
+                                                else -> "Уровень рассуждений"
+                                            },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.onSurface
+                                        )
+                                        if (!expandReasoning) {
+                                            Text(
+                                                text = reasoningLevel.label(language),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant
                                             )
                                         }
                                     }
-                                    if (idx < LorraineReasoningLevel.entries.lastIndex) {
-                                        HorizontalDivider(
-                                            color = colors.outlineVariant.copy(alpha = 0.22f),
-                                            modifier = Modifier.padding(horizontal = 16.dp)
-                                        )
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = subArrowRot }
+                                    )
+                                }
+                                AnimatedVisibility(visible = expandReasoning) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        LorraineReasoningLevel.entries.forEach { level ->
+                                            val selected = level == reasoningLevel
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        LorraineStore.updateReasoningLevel(context, level)
+                                                        showReasoningMenu = false
+                                                    }
+                                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                                    if (selected) {
+                                                        Icon(Icons.Filled.Check, null, tint = colors.onSurface, modifier = Modifier.size(19.dp))
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = level.label(language),
+                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        color = colors.onSurface
+                                                    )
+                                                    Text(
+                                                        text = level.desc(language),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = colors.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
+                        val lorraineSnowState = remember { SnowfallState() }
+                        val lorraineSnowActive = turns.isEmpty()
+                        SnowPhoneShakeEffect(
+                            state = lorraineSnowState,
+                            targetName = "lorraine_plus",
+                            active = lorraineSnowActive
+                        )
+                        CompositionLocalProvider(
+                            LocalSnowfall provides if (lorraineSnowActive) lorraineSnowState else null
+                        ) {
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 16.dp)
                             .padding(bottom = 10.dp).onSizeChanged { composerHeight = it.height }) {
                             feedback?.let { Text(it, Modifier.background(colors.surface, RoundedCornerShape(8.dp)).padding(6.dp),
@@ -1883,6 +2003,7 @@ internal fun LorraineScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(50.dp)
+                                        .snowDrift("lorraine_plus")
                                         .bubble(CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1922,6 +2043,7 @@ internal fun LorraineScreen(
                                 Row(
                                     Modifier
                                         .weight(1f)
+                                        .snowDrift("lorraine_pill")
                                         .bubble(RoundedCornerShape(30.dp))
                                         .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1961,6 +2083,14 @@ internal fun LorraineScreen(
                                     ) { Icon(Icons.Filled.ArrowUpward, labels[6]) }
                                 }
                             }
+                        }
+                        if (lorraineSnowActive) {
+                            SnowfallOverlay(
+                                state = lorraineSnowState,
+                                running = true,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showLimitsSheet,

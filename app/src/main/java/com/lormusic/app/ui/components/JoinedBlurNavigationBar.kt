@@ -91,7 +91,7 @@ fun <T> JoinedBlurNavigationBar(
     ) {
         Box(
             Modifier.fillMaxWidth()
-                .height(58.dp)
+                .height(54.dp)
                 .dockSharedElement("tabGroup", zIndexInOverlay = 1f)
                 .clip(CircleShape)
                 .then(surface)
@@ -161,7 +161,7 @@ fun <T> JoinedBlurNavigationBar(
                                 Icon(
                                     if (i < items.size) icon(items[i]) else Icons.Default.Search,
                                     text,
-                                    Modifier.size(if (showLabels) 22.dp else 26.dp),
+                                    Modifier.size(if (showLabels) 23.dp else 27.dp),
                                     tint =
                                         if (active) colors.primary
                                         else colors.onSurface.copy(alpha = .7f),

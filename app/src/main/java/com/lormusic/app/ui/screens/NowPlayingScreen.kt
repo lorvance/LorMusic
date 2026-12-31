@@ -465,22 +465,50 @@ fun NowPlayingScreen(
                                 )
                             }
                             Spacer(Modifier.height(2.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 com.lormusic.app.data.ExplicitBadge(song.id)
-                                Text(
-                                    text = song.artist,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                val artistList = remember(song.artist) {
+                                    song.artist
+                                        .split(Regex("""\s*(?:,|&|\bfeat\.|\bft\.|\bи\b)\s*""", RegexOption.IGNORE_CASE))
+                                        .map { it.trim() }
+                                        .filter { it.isNotBlank() }
+                                        .distinct()
+                                        .ifEmpty { listOf(song.artist) }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                            onOpenArtistProfile?.invoke(song.artist)
+                                        .weight(1f)
+                                        .basicMarquee(iterations = Int.MAX_VALUE)
+                                ) {
+                                    artistList.forEachIndexed { idx, singleArtist ->
+                                        Text(
+                                            text = singleArtist,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f),
+                                            maxLines = 1,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                                    onOpenArtistProfile?.invoke(singleArtist)
+                                                }
+                                                .padding(vertical = 2.dp)
+                                        )
+                                        if (idx < artistList.lastIndex) {
+                                            Text(
+                                                text = ", ",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.56f),
+                                                maxLines = 1
+                                            )
                                         }
-                                        .padding(vertical = 2.dp)
-                                )
+                                    }
+                                }
                             }
                         }
 
@@ -502,21 +530,83 @@ fun NowPlayingScreen(
 
                     Spacer(Modifier.height(4.dp))
 
-                    // Redesigned micro-lyrics line directly below artist (Photo 4)
-                    val activeMicroLyric = remember(lyrics, positionMs, isLoadingLyrics) {
-                        val valid = lyrics.filter { !it.isTranslation && !it.isInstrumental && it.content.isNotBlank() }
-                        if (valid.isEmpty()) {
-                            -1 to if (isLoadingLyrics) strings.searchingLyrics else strings.lyrics
+                    // Redesigned micro-lyrics line directly below artist with intro/instrumental/loading phrases + word-by-word sync
+                    val introPhrases = remember {
+                        listOf(
+                            "Припев уже близко",
+                            "Чувствуете нарастание?",
+                            "Включаем вокал",
+                            "Песня начинается",
+                            "Первые ноты уже звучат",
+                            "Пока только грув",
+                            "Создаём настроение",
+                            "Разогрев",
+                            "Дайте треку задышать",
+                            "Ещё чуть-чуть"
+                        )
+                    }
+                    val loadingPhrases = remember {
+                        listOf(
+                            "Текст почти готов",
+                            "Ищем слова",
+                            "Сверяемся с текстовкой",
+                            "Заглядываем в архив",
+                            "Текст загружается",
+                            "Выстраиваем строки",
+                            "Слова уже в пути",
+                            "Слова почти найдены",
+                            "Загружаем текст",
+                            "Достаем куплеты"
+                        )
+                    }
+                    var phraseTick by remember(song.id) { mutableIntStateOf(kotlin.math.abs(song.id.hashCode())) }
+                    LaunchedEffect(song.id, isLoadingLyrics) {
+                        while (true) {
+                            kotlinx.coroutines.delay(if (isLoadingLyrics) 1800L else 4800L)
+                            phraseTick++
+                        }
+                    }
+
+                    // Triple(animKeyIndex, activeLyricLineOrNull, fallbackText + showMusicNote)
+                    val microLyricState = remember(lyrics, positionMs, isLoadingLyrics, phraseTick, song.id) {
+                        if (isLoadingLyrics) {
+                            val txt = loadingPhrases[Math.floorMod(phraseTick, loadingPhrases.size)]
+                            Triple(-200 - (phraseTick % 10), null as com.lormusic.app.model.LyricLine?, txt to false)
                         } else {
-                            val hasSynced = valid.any { it.timeStampMs > 0L }
-                            if (hasSynced) {
-                                val idx = valid.indexOfLast { it.timeStampMs <= positionMs + 180L }.coerceAtLeast(0)
-                                idx to valid[idx].content
+                            val allNonTrans = lyrics.filter { !it.isTranslation }
+                            val valid = allNonTrans.filter { !it.isInstrumental && it.content.isNotBlank() }
+                            if (valid.isEmpty()) {
+                                Triple(-1, null, strings.lyrics to false)
                             } else {
-                                0 to valid.first().content
+                                val hasSynced = valid.any { it.timeStampMs > 0L }
+                                if (!hasSynced) {
+                                    Triple(0, valid.first(), valid.first().content to false)
+                                } else {
+                                    val firstStart = valid.first().timeStampMs
+                                    if (positionMs + 180L < firstStart) {
+                                        val txt = introPhrases[Math.floorMod(phraseTick, introPhrases.size)]
+                                        Triple(-100 - (phraseTick % 10), null, txt to true)
+                                    } else {
+                                        val rawIdx = allNonTrans.indexOfLast { it.timeStampMs <= positionMs + 180L }
+                                        val curRaw = allNonTrans.getOrNull(rawIdx)
+                                        val idx = valid.indexOfLast { it.timeStampMs <= positionMs + 180L }.coerceAtLeast(0)
+                                        val curLine = valid[idx]
+                                        val nextLine = valid.getOrNull(idx + 1)
+                                        val endedGap = curLine.endTimeMs > 0L &&
+                                            positionMs > curLine.endTimeMs + 2200L &&
+                                            nextLine != null &&
+                                            positionMs < nextLine.timeStampMs - 700L
+                                        if ((curRaw != null && curRaw.isInstrumental) || endedGap) {
+                                            Triple(-50, null, "Инструментал" to true)
+                                        } else {
+                                            Triple(idx, curLine, curLine.content to false)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -535,7 +625,7 @@ fun NowPlayingScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AnimatedContent(
-                            targetState = activeMicroLyric,
+                            targetState = microLyricState.first to microLyricState.third,
                             transitionSpec = {
                                 val forward = targetState.first >= initialState.first
                                 if (forward) {
@@ -548,15 +638,67 @@ fun NowPlayingScreen(
                             },
                             label = "microLyricsSlide",
                             modifier = Modifier.weight(1f, fill = false)
-                        ) { (_, lineText) ->
-                            Text(
-                                text = lineText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.94f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        ) { (_, pair) ->
+                            val (lineText, showNoteIcon) = pair
+                            val activeLineObj = microLyricState.second
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (showNoteIcon) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MusicNote,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                if (activeLineObj != null && activeLineObj.timedSpans.isNotEmpty() && activeLineObj.content == lineText) {
+                                    val annotated = androidx.compose.ui.text.buildAnnotatedString {
+                                        val content = activeLineObj.content
+                                        var cursor = 0
+                                        activeLineObj.timedSpans.forEach { sp ->
+                                            val s = sp.start.coerceIn(0, content.length)
+                                            val e = sp.end.coerceIn(s, content.length)
+                                            if (s > cursor) {
+                                                pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.45f)))
+                                                append(content.substring(cursor, s))
+                                                pop()
+                                            }
+                                            val sung = positionMs + 120L >= sp.timeMs
+                                            pushStyle(
+                                                androidx.compose.ui.text.SpanStyle(
+                                                    color = if (sung) Color.White else Color.White.copy(alpha = 0.42f),
+                                                    fontWeight = if (sung) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                            )
+                                            append(content.substring(s, e))
+                                            pop()
+                                            cursor = e
+                                        }
+                                        if (cursor < content.length) {
+                                            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.45f)))
+                                            append(content.substring(cursor))
+                                            pop()
+                                        }
+                                    }
+                                    Text(
+                                        text = annotated,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Text(
+                                        text = lineText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = if (showNoteIcon) 0.80f else 0.94f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.width(4.dp))
                         Icon(
@@ -763,23 +905,24 @@ fun NowPlayingScreen(
                             }
                         }
 
-                        if (shareUrl != null) {
-                            IconButton(
-                                onClick = {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                    if (scShareUrl != null) {
-                                        SoundCloudRepository.shareSongLink(context, song)
-                                    } else {
-                                        YouTubeMusicRepository.shareSongLink(context, song)
-                                    }
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Share,
-                                    contentDescription = strings.share,
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                                )
+                        var showCustomShareSheet by remember { mutableStateOf(false) }
+                        if (showCustomShareSheet) {
+                            com.lormusic.app.ui.components.LorShareBottomSheet(
+                                target = com.lormusic.app.ui.components.LorShareTarget.Track(song, shareUrl),
+                                onDismiss = { showCustomShareSheet = false }
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                showCustomShareSheet = true
                             }
+                        ) {
+                            Icon(
+                                imageVector = com.lormusic.app.ui.components.LorIcons.Share,
+                                contentDescription = strings.share,
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                            )
                         }
 
                         IconButton(

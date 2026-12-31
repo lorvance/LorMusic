@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Videocam
@@ -59,7 +60,9 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -222,7 +225,38 @@ internal fun NewsCommentsFullScreen(
     val recordedSamples = remember { mutableListOf<Int>() }
     var playingVoiceId by remember { mutableStateOf<String?>(null) }
     var voiceMediaPlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
-    var fullscreenVideoUrl by remember { mutableStateOf<String?>(null) }
+    var mediaGalleryState by remember { mutableStateOf<Pair<List<com.lormusic.app.ui.components.LorMediaItem>, Int>?>(null) }
+    val allCommentMedia = remember(comments, entry.images, entry.title) {
+        val origin = LorAccountManager.serverOrigin()
+        val list = mutableListOf<com.lormusic.app.ui.components.LorMediaItem>()
+        entry.images.forEach { img ->
+            val u = if (img.startsWith("http")) img else "$origin$img"
+            list.add(com.lormusic.app.ui.components.LorMediaItem(u, isVideo = false, senderName = entry.title.ifBlank { "LorMusic" }))
+        }
+        comments.forEach { c ->
+            val sender = c.nickname.ifBlank { c.username.ifBlank { "LorMusic" } }
+            if (c.imageUrl.isNotBlank()) {
+                val u = if (c.imageUrl.startsWith("http")) c.imageUrl else "$origin${c.imageUrl}"
+                list.add(com.lormusic.app.ui.components.LorMediaItem(u, isVideo = false, senderName = sender))
+            }
+            if (c.fileUrl.isNotBlank()) {
+                val fl = c.fileName.lowercase()
+                if (fl.endsWith(".mp4") || fl.endsWith(".webm") || fl.endsWith(".mkv") || fl.endsWith(".mov")) {
+                    val u = if (c.fileUrl.startsWith("http")) c.fileUrl else "$origin${c.fileUrl}"
+                    list.add(com.lormusic.app.ui.components.LorMediaItem(u, isVideo = true, senderName = sender))
+                }
+            }
+        }
+        list
+    }
+    fun openMediaUrl(url: String, isVideo: Boolean, senderName: String) {
+        val idx = allCommentMedia.indexOfFirst { it.url == url }
+        if (idx >= 0) {
+            mediaGalleryState = allCommentMedia to idx
+        } else {
+            mediaGalleryState = listOf(com.lormusic.app.ui.components.LorMediaItem(url, isVideo, senderName)) to 0
+        }
+    }
     var contextMenuAnchorTopPx by remember { mutableFloatStateOf(-1f) }
     var contextMenuAnchorHeightPx by remember { mutableFloatStateOf(0f) }
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -378,7 +412,18 @@ internal fun NewsCommentsFullScreen(
                     text = "",
                     replyToId = rt?.id.orEmpty(),
                     replyToAuthor = rt?.nickname?.ifBlank { rt.username }.orEmpty(),
-                    replyToText = rt?.text.orEmpty(),
+                    replyToText = rt?.let { c ->
+                        val t = c.text.trim()
+                        val isFb = t.equals("This message is not available in your version", ignoreCase = true) ||
+                            t == "𝘛𝘩𝘪𝘴 𝘮𝘦𝘴𝘴𝘢𝘨𝘦 𝘪𝘴 𝘯𝘰𝘵 𝘢𝘷𝘢𝘪𝘭𝘢𝘣𝘭𝘦 𝘪𝘯 𝘺𝘰𝘶𝘳 𝘷𝘦𝘳𝘴𝘪𝘰𝘯"
+                        when {
+                            t.isNotBlank() && !isFb -> t
+                            c.voiceUrl.isNotBlank() -> "Голосовое сообщение"
+                            c.fileUrl.isNotBlank() -> c.fileName.ifBlank { "Файл" }
+                            c.imageUrl.isNotBlank() -> "Фото"
+                            else -> ""
+                        }
+                    }.orEmpty(),
                     voiceBytes = bytes,
                     voiceDurationMs = durMs,
                     voiceWaveform = wfString
@@ -392,6 +437,35 @@ internal fun NewsCommentsFullScreen(
             }
             sending = false
         }
+    }
+
+    val voiceLabel = betaText("Голосовое сообщение", "Voice message", "Голосове повідомлення", "Sprachnachricht", "Wiadomość głosowa")
+    val videoLabel = betaText("Видео", "Video", "Відео", "Video", "Wideo")
+    val audioLabel = betaText("Аудио", "Audio", "Аудіо", "Audio", "Audio")
+    val photoLabel = betaText("Фото", "Photo", "Фото", "Foto", "Zdjęcie")
+    val fileLabelPrefix = betaText("Файл", "File", "Файл", "Datei", "Plik")
+    val editedShortLabel = betaText("ред.", "edited", "ред.", "bearb.", "edyt.")
+
+    fun isServiceFallbackText(txt: String): Boolean {
+        val t = txt.trim()
+        return t.equals("This message is not available in your version", ignoreCase = true) ||
+            t == "𝘛𝘩𝘪𝘴 𝘮𝘦𝘴𝘴𝘢𝘨𝘦 𝘪𝘴 𝘯𝘰𝘵 𝘢𝘷𝘢𝘪𝘭𝘢𝘣𝘭𝘦 𝘪𝘯 𝘺𝘰𝘶𝘳 𝘷𝘦𝘳𝘴𝘪𝘰𝘯"
+    }
+
+    fun replyPreviewFor(c: NewsComment): String {
+        val t = c.text.trim()
+        if (t.isNotBlank() && !isServiceFallbackText(t)) return t
+        if (c.voiceUrl.isNotBlank()) return voiceLabel
+        if (c.fileUrl.isNotBlank()) {
+            val fl = c.fileName.lowercase()
+            return when {
+                fl.endsWith(".mp4") || fl.endsWith(".webm") || fl.endsWith(".mkv") || fl.endsWith(".mov") -> videoLabel
+                fl.endsWith(".mp3") || fl.endsWith(".m4a") || fl.endsWith(".ogg") || fl.endsWith(".wav") || fl.endsWith(".flac") -> audioLabel
+                else -> if (c.fileName.isNotBlank()) "$fileLabelPrefix: ${c.fileName}" else fileLabelPrefix
+            }
+        }
+        if (c.imageUrl.isNotBlank()) return photoLabel
+        return t
     }
 
     val micPermMsg = betaText("Нужен доступ к микрофону", "Microphone permission required", "Потрібен доступ до мікрофона", "Mikrofonberechtigung erforderlich", "Wymagany dostęp do mikrofonu")
@@ -472,251 +546,12 @@ internal fun NewsCommentsFullScreen(
         )
     }
 
-    fullscreenVideoUrl?.let { vUrl ->
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { fullscreenVideoUrl = null },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            var videoViewRef by remember { mutableStateOf<android.widget.VideoView?>(null) }
-            var mediaPlayerRef by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
-            var isVideoPlaying by remember { mutableStateOf(true) }
-            var isVideoBuffering by remember { mutableStateOf(true) }
-            var isMuted by remember { mutableStateOf(false) }
-            var showControls by remember { mutableStateOf(true) }
-            var currentPosMs by remember { mutableLongStateOf(0L) }
-            var totalDurMs by remember { mutableLongStateOf(1L) }
-            var isScrubbing by remember { mutableStateOf(false) }
-            var scrubFraction by remember { mutableFloatStateOf(0f) }
-
-            LaunchedEffect(showControls, isVideoPlaying, isScrubbing) {
-                if (showControls && isVideoPlaying && !isScrubbing) {
-                    kotlinx.coroutines.delay(3200)
-                    showControls = false
-                }
-            }
-
-            LaunchedEffect(videoViewRef, isScrubbing) {
-                while (true) {
-                    val vv = videoViewRef
-                    if (vv != null && !isScrubbing) {
-                        val dur = runCatching { vv.duration.toLong() }.getOrDefault(0L)
-                        val pos = runCatching { vv.currentPosition.toLong() }.getOrDefault(0L)
-                        if (dur > 0L) totalDurMs = dur
-                        currentPosMs = pos.coerceIn(0L, totalDurMs.coerceAtLeast(1L))
-                        isVideoPlaying = runCatching { vv.isPlaying }.getOrDefault(false)
-                    }
-                    kotlinx.coroutines.delay(200)
-                }
-            }
-
-            fun fmtVideoTime(ms: Long): String {
-                val sec = (ms / 1000L).coerceAtLeast(0L)
-                return "%d:%02d".format(sec / 60L, sec % 60L)
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null
-                    ) { showControls = !showControls }
-            ) {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { ctx ->
-                        android.widget.VideoView(ctx).apply {
-                            videoViewRef = this
-                            setVideoURI(android.net.Uri.parse(vUrl))
-                            setOnPreparedListener { mp ->
-                                mediaPlayerRef = mp
-                                isVideoBuffering = false
-                                mp.isLooping = false
-                                totalDurMs = mp.duration.toLong().coerceAtLeast(1L)
-                                if (isMuted) mp.setVolume(0f, 0f) else mp.setVolume(1f, 1f)
-                                start()
-                                isVideoPlaying = true
-                            }
-                            setOnCompletionListener {
-                                isVideoPlaying = false
-                                showControls = true
-                            }
-                            setOnErrorListener { _, _, _ ->
-                                isVideoBuffering = false
-                                isVideoPlaying = false
-                                true
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize().align(Alignment.Center)
-                )
-
-                if (isVideoBuffering) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.align(Alignment.Center).size(42.dp)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = showControls,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(220)),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        // Top gradient + Close & Download buttons
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
-                                    )
-                                )
-                                .statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                onClick = { fullscreenVideoUrl = null },
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.16f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(21.dp))
-                                }
-                            }
-                            Surface(
-                                onClick = {
-                                    runCatching {
-                                        val fName = vUrl.substringAfterLast('/').substringBefore('?').ifBlank { "video_${System.currentTimeMillis()}.mp4" }
-                                        val dm = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-                                        val req = android.app.DownloadManager.Request(android.net.Uri.parse(vUrl))
-                                            .setTitle(fName)
-                                            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fName)
-                                        dm.enqueue(req)
-                                        Toast.makeText(context, "$downloadingPrefix: $fName", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.16f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Download, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-
-                        // Center Play/Pause glass button
-                        if (!isVideoBuffering) {
-                            Surface(
-                                onClick = {
-                                    val vv = videoViewRef
-                                    if (vv != null) {
-                                        if (vv.isPlaying) {
-                                            vv.pause()
-                                            isVideoPlaying = false
-                                        } else {
-                                            vv.start()
-                                            isVideoPlaying = true
-                                        }
-                                    }
-                                },
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.48f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                                modifier = Modifier.align(Alignment.Center).size(68.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isVideoPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Bottom modern scrub bar + timestamps + mute
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))
-                                    )
-                                )
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            val progressVal = if (isScrubbing) scrubFraction
-                            else (currentPosMs.toFloat() / totalDurMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-                            Slider(
-                                value = progressVal,
-                                onValueChange = { frac ->
-                                    isScrubbing = true
-                                    scrubFraction = frac
-                                    showControls = true
-                                },
-                                onValueChangeFinished = {
-                                    val targetMs = (scrubFraction * totalDurMs).toInt()
-                                    videoViewRef?.seekTo(targetMs)
-                                    currentPosMs = targetMs.toLong()
-                                    isScrubbing = false
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color.White,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${fmtVideoTime(if (isScrubbing) (scrubFraction * totalDurMs).toLong() else currentPosMs)} / ${fmtVideoTime(totalDurMs)}",
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                IconButton(
-                                    onClick = {
-                                        isMuted = !isMuted
-                                        val vol = if (isMuted) 0f else 1f
-                                        runCatching { mediaPlayerRef?.setVolume(vol, vol) }
-                                    },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    mediaGalleryState?.let { (items, idx) ->
+        com.lormusic.app.ui.components.IosMediaGalleryDialog(
+            items = items,
+            initialIndex = idx,
+            onDismiss = { mediaGalleryState = null }
+        )
     }
 
     PredictiveBackHandler(enabled = viewingProfileUid == null) { progressFlow ->
@@ -730,10 +565,18 @@ internal fun NewsCommentsFullScreen(
         }
     }
 
+    val imeBottomPx = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    LaunchedEffect(imeBottomPx) {
+        if (imeBottomPx > 0 && comments.isNotEmpty()) {
+            runCatching { listState.scrollToItem(comments.size) }
+        }
+    }
+
     LaunchedEffect(entry.id) {
         loading = true
         comments = LorAccountManager.fetchNewsComments(entry.id)
         loading = false
+        LorAccountManager.markNewsCommentsRead(entry.id)
     }
 
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -867,7 +710,7 @@ internal fun NewsCommentsFullScreen(
                                     .fillMaxWidth()
                                     .heightIn(max = 200.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .clickable { onOpenImage(entry.images, 0) }
+                                    .clickable { openMediaUrl(entry.images.first(), isVideo = false, senderName = entry.title.ifBlank { "LorMusic" }) }
                             )
                         }
                         val displayPostBody = postBodyTranslated ?: entry.body
@@ -1132,8 +975,12 @@ internal fun NewsCommentsFullScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                                val cleanReplyTxt = if (isServiceFallbackText(comment.replyToText)) {
+                                                    val orig = comments.firstOrNull { it.id == comment.replyToId }
+                                                    if (orig != null) replyPreviewFor(orig) else betaText("Вложение", "Attachment", "Вкладення", "Anhang", "Załącznik")
+                                                } else comment.replyToText
                                                 Text(
-                                                    text = comment.replyToText.ifBlank { com.lormusic.app.model.lText("Фото", "Photo", "Фото", "Foto", "Zdjęcie") },
+                                                    text = cleanReplyTxt.ifBlank { photoLabel },
                                                     fontSize = 11.sp,
                                                     color = colors.onSurfaceVariant,
                                                     maxLines = 1,
@@ -1153,7 +1000,7 @@ internal fun NewsCommentsFullScreen(
                                                 .fillMaxWidth()
                                                 .heightIn(max = 220.dp)
                                                 .clip(RoundedCornerShape(14.dp))
-                                                .clickable { onOpenImage(listOf(fullUrl), 0) }
+                                                .clickable { openMediaUrl(fullUrl, isVideo = false, senderName = comment.nickname.ifBlank { comment.username }) }
                                         )
                                     }
 
@@ -1279,7 +1126,7 @@ internal fun NewsCommentsFullScreen(
                                                         .height(180.dp)
                                                         .clip(RoundedCornerShape(14.dp))
                                                         .background(Color.Black)
-                                                        .clickable { fullscreenVideoUrl = fullFile }
+                                                        .clickable { openMediaUrl(fullFile, isVideo = true, senderName = comment.nickname.ifBlank { comment.username }) }
                                                 ) {
                                                     com.lormusic.app.ui.components.LorBannerMediaView(
                                                         bannerUrl = fullFile,
@@ -1412,8 +1259,49 @@ internal fun NewsCommentsFullScreen(
                                     if (comment.text.isNotBlank() && !hideFallback) {
                                         val translated = translatedComments[comment.id]
                                         val showOrig = showOriginalIds[comment.id] == true
+                                        val displayTxt = if (translated != null && !showOrig) translated else comment.text
+                                        val mentionRegex = remember { Regex("@([a-zA-Z0-9_]{3,32})") }
+                                        val mentionColor = colors.primary
+                                        val annotatedMsg = remember(displayTxt, isServiceFallback, bubbleTextColor, mentionColor) {
+                                            androidx.compose.ui.text.buildAnnotatedString {
+                                                if (isServiceFallback) {
+                                                    append(displayTxt)
+                                                } else {
+                                                    var last = 0
+                                                    mentionRegex.findAll(displayTxt).forEach { m ->
+                                                        if (m.range.first > last) append(displayTxt.substring(last, m.range.first))
+                                                        val handle = m.groupValues[1]
+                                                        pushLink(
+                                                            androidx.compose.ui.text.LinkAnnotation.Clickable(
+                                                                tag = "mention_$handle",
+                                                                styles = androidx.compose.ui.text.TextLinkStyles(
+                                                                    style = androidx.compose.ui.text.SpanStyle(
+                                                                        color = mentionColor,
+                                                                        fontWeight = FontWeight.Bold
+                                                                    )
+                                                                )
+                                                            ) {
+                                                                scope.launch {
+                                                                    val found = LorAccountManager.searchUsers(handle)
+                                                                        .firstOrNull { it.username.equals(handle, ignoreCase = true) }
+                                                                    if (found != null) {
+                                                                        viewingProfileUid = found.id
+                                                                    } else {
+                                                                        Toast.makeText(context, "@$handle", Toast.LENGTH_SHORT).show()
+                                                                    }
+                                                                }
+                                                            }
+                                                        )
+                                                        append(m.value)
+                                                        pop()
+                                                        last = m.range.last + 1
+                                                    }
+                                                    if (last < displayTxt.length) append(displayTxt.substring(last))
+                                                }
+                                            }
+                                        }
                                         Text(
-                                            text = if (translated != null && !showOrig) translated else comment.text,
+                                            text = annotatedMsg,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontStyle = if (isServiceFallback) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
                                             color = if (isServiceFallback) bubbleTextColor.copy(alpha = 0.65f) else bubbleTextColor
@@ -1435,12 +1323,34 @@ internal fun NewsCommentsFullScreen(
                                         }
                                     }
                                     if (comment.createdAt > 0L) {
-                                        Text(
-                                            text = timeFmt.format(Date(comment.createdAt * 1000L)),
-                                            fontSize = 10.sp,
-                                            color = bubbleTextColor.copy(alpha = 0.56f),
-                                            modifier = Modifier.align(Alignment.End)
-                                        )
+                                        Row(
+                                            modifier = Modifier.align(Alignment.End),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            if (comment.editedAt > 0L) {
+                                                Text(
+                                                    text = editedShortLabel,
+                                                    fontSize = 10.sp,
+                                                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                                    color = bubbleTextColor.copy(alpha = 0.56f)
+                                                )
+                                            }
+                                            Text(
+                                                text = timeFmt.format(Date(comment.createdAt * 1000L)),
+                                                fontSize = 10.sp,
+                                                color = bubbleTextColor.copy(alpha = 0.56f)
+                                            )
+                                            if (isMine) {
+                                                val hasReaders = comment.readBy.isNotEmpty()
+                                                Icon(
+                                                    imageVector = if (hasReaders) Icons.Filled.DoneAll else Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    tint = if (hasReaders) colors.primary else bubbleTextColor.copy(alpha = 0.56f),
+                                                    modifier = Modifier.size(if (hasReaders) 14.dp else 13.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1551,7 +1461,7 @@ internal fun NewsCommentsFullScreen(
                             Icon(Icons.AutoMirrored.Filled.Reply, null, tint = colors.primary, modifier = Modifier.size(18.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(rt.nickname.ifBlank { rt.username }, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = colors.primary, maxLines = 1)
-                                Text(rt.text.ifBlank { com.lormusic.app.model.lText("Фото", "Photo", "Фото", "Foto", "Zdjęcie") }, fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(replyPreviewFor(rt), fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             IconButton(onClick = { replyTarget = null }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Filled.Close, null, modifier = Modifier.size(16.dp))
@@ -1805,7 +1715,8 @@ internal fun NewsCommentsFullScreen(
                                 sending = true
                                 scope.launch {
                                     LorAccountManager.editNewsComment(ed.id, txt).onSuccess { newTxt ->
-                                        comments = comments.map { if (it.id == ed.id) it.copy(text = newTxt) else it }
+                                        val nowSec = System.currentTimeMillis() / 1000L
+                                        comments = comments.map { if (it.id == ed.id) it.copy(text = newTxt, editedAt = nowSec) else it }
                                         editingComment = null
                                         input = ""
                                     }.onFailure { err ->
@@ -1827,7 +1738,18 @@ internal fun NewsCommentsFullScreen(
                                     text = txt,
                                     replyToId = rt?.id.orEmpty(),
                                     replyToAuthor = rt?.nickname?.ifBlank { rt.username }.orEmpty(),
-                                    replyToText = rt?.text.orEmpty(),
+                                    replyToText = rt?.let { c ->
+                        val t = c.text.trim()
+                        val isFb = t.equals("This message is not available in your version", ignoreCase = true) ||
+                            t == "𝘛𝘩𝘪𝘴 𝘮𝘦𝘴𝘴𝘢𝘨𝘦 𝘪𝘴 𝘯𝘰𝘵 𝘢𝘷𝘢𝘪𝘭𝘢𝘣𝘭𝘦 𝘪𝘯 𝘺𝘰𝘶𝘳 𝘷𝘦𝘳𝘴𝘪𝘰𝘯"
+                        when {
+                            t.isNotBlank() && !isFb -> t
+                            c.voiceUrl.isNotBlank() -> "Голосовое сообщение"
+                            c.fileUrl.isNotBlank() -> c.fileName.ifBlank { "Файл" }
+                            c.imageUrl.isNotBlank() -> "Фото"
+                            else -> ""
+                        }
+                    }.orEmpty(),
                                     imageBytes = img,
                                     fileBytes = fBytes,
                                     fileName = fName
@@ -1939,6 +1861,97 @@ internal fun NewsCommentsFullScreen(
                 }
             }
         }
+        // Floating '@' mention jump button + Scroll-to-Bottom down arrow
+        val myHandle = LorAccountManager.currentUser?.username.orEmpty()
+        val mentionPrefs = remember(context) { context.getSharedPreferences("lormusic_read_mentions", android.content.Context.MODE_PRIVATE) }
+        var readMentionIds by remember(entry.id) {
+            mutableStateOf(mentionPrefs.getStringSet("read_${entry.id}", emptySet())?.toSet() ?: emptySet())
+        }
+        fun markMentionRead(commentId: String) {
+            if (commentId in readMentionIds) return
+            val next = readMentionIds + commentId
+            readMentionIds = next
+            mentionPrefs.edit().putStringSet("read_${entry.id}", next).apply()
+            scope.launch { com.lormusic.app.data.LorSocialManager.markNotificationsRead() }
+        }
+        val unreadMentionPairs = remember(comments, myHandle, readMentionIds) {
+            if (myHandle.isBlank()) emptyList()
+            else comments.mapIndexedNotNull { idx, c ->
+                if (c.text.contains("@$myHandle", ignoreCase = true) && c.id !in readMentionIds) (idx + 1) to c.id else null
+            }
+        }
+        val visibleItemIndices by remember {
+            derivedStateOf { listState.layoutInfo.visibleItemsInfo.map { it.index }.toSet() }
+        }
+        LaunchedEffect(visibleItemIndices, unreadMentionPairs) {
+            unreadMentionPairs.forEach { (listIdx, cid) ->
+                if (listIdx in visibleItemIndices) markMentionRead(cid)
+            }
+        }
+        val showScrollDown by remember {
+            derivedStateOf {
+                val total = listState.layoutInfo.totalItemsCount
+                val lastVis = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                total > 3 && lastVis < total - 2
+            }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(end = 14.dp, bottom = 74.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AnimatedVisibility(
+                visible = unreadMentionPairs.isNotEmpty() && !isRecordingVoice,
+                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.75f),
+                exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.75f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .liquidGlassBubble(CircleShape, haze, enableBlur, useLiquidGlass)
+                        .clip(CircleShape)
+                        .clickable {
+                            val firstUnread = unreadMentionPairs.firstOrNull()
+                            if (firstUnread != null) {
+                                markMentionRead(firstUnread.second)
+                                scope.launch { listState.animateScrollToItem(firstUnread.first) }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "@",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.primary
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = showScrollDown && !isRecordingVoice,
+                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.75f),
+                exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.75f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .liquidGlassBubble(CircleShape, haze, enableBlur, useLiquidGlass)
+                        .clip(CircleShape)
+                        .clickable {
+                            val total = listState.layoutInfo.totalItemsCount
+                            if (total > 0) scope.launch { listState.animateScrollToItem(total - 1) }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowDown, null, tint = colors.onSurface, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+
         // Floating slide-up-to-lock indicator above mic button while holding
         AnimatedVisibility(
             visible = isRecordingVoice && !isVoiceLocked,
@@ -2178,6 +2191,71 @@ internal fun NewsCommentsFullScreen(
                         modifier = Modifier.width(230.dp)
                     ) {
                         Column {
+                            if (focused.readBy.isNotEmpty()) {
+                                val readers = focused.readBy
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Filled.DoneAll, null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = betaText(
+                                                "Прочитали (${readers.size})",
+                                                "Read by (${readers.size})",
+                                                "Прочитали (${readers.size})",
+                                                "Gelesen (${readers.size})",
+                                                "Przeczytali (${readers.size})"
+                                            ),
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    readers.take(5).forEach { r ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    contextMenuComment = null
+                                                    viewingProfileUid = r.userId
+                                                }
+                                                .padding(vertical = 2.dp)
+                                        ) {
+                                            if (r.avatarUrl.isNotBlank()) {
+                                                val avUrl = if (r.avatarUrl.startsWith("http")) r.avatarUrl else "${LorAccountManager.serverOrigin()}${r.avatarUrl}"
+                                                RemoteUrlImage(url = avUrl, contentDescription = r.nickname, contentScale = ContentScale.Crop, modifier = Modifier.size(22.dp).clip(CircleShape))
+                                            } else {
+                                                IdenticonAvatar(identiconId = r.identiconId, size = 22.dp)
+                                            }
+                                            Text(
+                                                text = r.nickname,
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (r.readAt > 0L) {
+                                                Text(
+                                                    text = timeFmt.format(Date(r.readAt * 1000L)),
+                                                    color = Color.White.copy(alpha = 0.55f),
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                            }
                             // Ответить
                             Row(
                                 modifier = Modifier

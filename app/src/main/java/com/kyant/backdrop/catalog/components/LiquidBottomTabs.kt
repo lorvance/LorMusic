@@ -70,6 +70,7 @@ fun LiquidBottomTabs(
     content: @Composable RowScope.() -> Unit
 ) {
     val strength = (100 - com.lormusic.app.ui.components.LocalLiquidGlassTransparency.current).coerceIn(0, 100) / 100f
+    val newGlassStyle = com.lormusic.app.ui.components.LocalNewLiquidGlassStyle.current
     val latestSelected by rememberUpdatedState(selectedTabIndex)
     val latestSelect by rememberUpdatedState(onTabSelected)
     val selectedIndex = selectedTabIndex().coerceIn(0, tabsCount - 1)
@@ -78,8 +79,13 @@ fun LiquidBottomTabs(
     val accentColor =
         androidx.compose.material3.MaterialTheme.colorScheme.primary
     val containerColor =
-        if (isLightTheme) colorScheme.surface.copy(alpha = .62f)
-        else colorScheme.surface.copy(alpha = .40f)
+        if (newGlassStyle) {
+            if (isLightTheme) colorScheme.surface.copy(alpha = .34f)
+            else colorScheme.surface.copy(alpha = .22f)
+        } else {
+            if (isLightTheme) colorScheme.surface.copy(alpha = .62f)
+            else colorScheme.surface.copy(alpha = .40f)
+        }
 
     val tabsBackdrop = rememberLayerBackdrop()
 
@@ -166,8 +172,13 @@ fun LiquidBottomTabs(
                     shape = { Capsule() },
                     effects = {
                         vibrancy()
-                        blur((6f + 10f * strength).dp.toPx())
-                        lens(24f.dp.toPx(), 24f.dp.toPx())
+                        if (newGlassStyle) {
+                            blur(7.5f.dp.toPx())
+                            lens(26f.dp.toPx(), 64f.dp.toPx(), chromaticAberration = true)
+                        } else {
+                            blur((6f + 10f * strength).dp.toPx())
+                            lens(24f.dp.toPx(), 24f.dp.toPx())
+                        }
                     },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
@@ -204,11 +215,20 @@ fun LiquidBottomTabs(
                         effects = {
                             val progress = dampedDragAnimation.pressProgress
                             vibrancy()
-                            blur((6f + 10f * strength).dp.toPx())
-                            lens(
-                                24f.dp.toPx() * progress,
-                                24f.dp.toPx() * progress
-                            )
+                            if (newGlassStyle) {
+                                blur(5f.dp.toPx())
+                                lens(
+                                    26f.dp.toPx() * progress,
+                                    64f.dp.toPx() * progress,
+                                    chromaticAberration = true
+                                )
+                            } else {
+                                blur((6f + 10f * strength).dp.toPx())
+                                lens(
+                                    24f.dp.toPx() * progress,
+                                    24f.dp.toPx() * progress
+                                )
+                            }
                         },
                         highlight = {
                             val progress = dampedDragAnimation.pressProgress

@@ -512,24 +512,36 @@ object YouTubeMusicRepository {
         var artist = "YouTube Music"
         var album = "YouTube Music"
         if (subtitleRuns != null && subtitleRuns.length() > 0) {
-            val parts = mutableListOf<String>()
+            val artistParts = mutableListOf<String>()
+            val afterBulletParts = mutableListOf<String>()
+            var seenArtistBullet = false
             for (i in 0 until subtitleRuns.length()) {
-                val t = subtitleRuns.optJSONObject(i)?.optString("text", "")?.trim().orEmpty()
-                if (t.isEmpty() || t == "•" || t == " • ") continue
+                val rawT = subtitleRuns.optJSONObject(i)?.optString("text", "").orEmpty()
+                val t = rawT.trim()
+                if (t.isEmpty()) continue
+                if (t == "•" || rawT.contains("•")) {
+                    if (artistParts.isNotEmpty()) seenArtistBullet = true
+                    continue
+                }
+                if (t == "," || t == "&" || t.equals("и", ignoreCase = true) || t.equals("and", ignoreCase = true)) continue
                 val maybeDur = parseDurationTextMs(t)
                 if (maybeDur != null) {
                     parsedDurationMs = maybeDur
                     continue
                 }
-                if (!isGenericTrackTypeLabel(t)) {
-                    parts.add(t)
+                if (isGenericTrackTypeLabel(t)) continue
+                if (!seenArtistBullet) {
+                    artistParts.add(t)
+                } else {
+                    afterBulletParts.add(t)
                 }
             }
-            val validArtistCandidate = parts.firstOrNull { !isGenericTrackTypeLabel(it) }
-            if (validArtistCandidate != null) {
-                artist = validArtistCandidate
-                val remainingParts = parts.filterNot { it == validArtistCandidate }
-                if (remainingParts.isNotEmpty()) album = remainingParts[0]
+            if (artistParts.isNotEmpty()) {
+                artist = artistParts.distinct().joinToString(", ")
+                if (afterBulletParts.isNotEmpty()) album = afterBulletParts[0]
+            } else if (afterBulletParts.isNotEmpty()) {
+                artist = afterBulletParts[0]
+                if (afterBulletParts.size > 1) album = afterBulletParts[1]
             }
         }
 

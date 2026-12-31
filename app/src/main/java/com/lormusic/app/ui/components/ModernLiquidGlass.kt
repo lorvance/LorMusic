@@ -116,7 +116,7 @@ fun <T> ModernGlassNavigation(
             tabsCount = if (joinSearch) items.size + 1 else items.size,
             modifier = Modifier
                 .weight(1f)
-                .height(64.dp)
+                .height(56.dp)
                 .dockSharedElement("tabGroup", zIndexInOverlay = 1f),
         ) {
             items.forEach { item ->
@@ -141,7 +141,7 @@ fun <T> ModernGlassNavigation(
                         Icon(
                             icon(item),
                             label(item),
-                            Modifier.size(25.dp),
+                            Modifier.size(27.dp),
                             tint =
                                 if (isItemSelected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -169,7 +169,7 @@ fun <T> ModernGlassNavigation(
                         Icon(
                             Icons.Default.Search,
                             searchLabel,
-                            Modifier.size(25.dp),
+                            Modifier.size(26.dp),
                             tint =
                                 if (searchActive) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -186,7 +186,7 @@ fun <T> ModernGlassNavigation(
             LiquidSurface(
                 modifier =
                     Modifier
-                        .size(64.dp)
+                        .size(56.dp)
                         .dockSharedElement("standaloneTab", zIndexInOverlay = 1f)
                         .semantics {
                             contentDescription = "Search"

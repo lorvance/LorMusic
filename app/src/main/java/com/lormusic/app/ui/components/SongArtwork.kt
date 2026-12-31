@@ -275,8 +275,18 @@ fun SongArtwork(
             ),
         contentAlignment = Alignment.Center
     ) {
+        val artLow = albumArtUri?.lowercase().orEmpty()
+        val isAnimatedArt = large && albumArtUri != null && (
+            artLow.contains(".gif") || artLow.contains(".webp") ||
+                artLow.contains(".mp4") || artLow.contains(".webm") || artLow.contains(".mov")
+            )
         val bmp = loadedBitmap
-        if (bmp != null) {
+        if (isAnimatedArt && albumArtUri != null) {
+            LorBannerMediaView(
+                bannerUrl = albumArtUri,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (bmp != null) {
             Image(
                 bitmap = bmp,
                 contentDescription = null,

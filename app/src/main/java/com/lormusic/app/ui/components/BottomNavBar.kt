@@ -60,10 +60,10 @@ import com.lormusic.app.ui.components.backdrop.drawPlainBackdrop
 import com.lormusic.app.ui.components.backdrop.effects.blur
 
 enum class LorTab(val route: String, val label: String, val filled: ImageVector, val outline: ImageVector) {
-    LIBRARY("library", "Tracks", Icons.Filled.MusicNote, Icons.Outlined.MusicNote),
-    PLAYLISTS("playlists", "Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
-    NEWS("news", "News", Icons.Filled.Newspaper, Icons.Outlined.Newspaper),
-    SETTINGS("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings);
+    LIBRARY("library", "Tracks", Icons.Outlined.MusicNote, Icons.Outlined.MusicNote),
+    PLAYLISTS("playlists", "Library", LorIcons.Library, LorIcons.Library),
+    NEWS("news", "News", LorIcons.News, LorIcons.News),
+    SETTINGS("settings", "Settings", Icons.Outlined.Settings, Icons.Outlined.Settings);
 
     fun getDisplayName(strings: com.lormusic.app.model.AppStrings): String {
         return when (this) {
@@ -115,11 +115,11 @@ fun parseLorTabOrder(raw: String?): List<LorTab> {
 }
 
 enum class YtMusicTab(val label: String, val filled: ImageVector, val outline: ImageVector) {
-    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home),
-    LIBRARIES("Libraries", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
-    MY_WAVE("Flow", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
-    PUBLIC_PLAYLISTS("Public", Icons.Filled.Public, Icons.Outlined.Public),
-    SEARCH("", Icons.Filled.Search, Icons.Outlined.Search);
+    HOME("Home", Icons.Outlined.Home, Icons.Outlined.Home),
+    LIBRARIES("Libraries", LorIcons.Library, LorIcons.Library),
+    MY_WAVE("Flow", Icons.Outlined.GraphicEq, Icons.Outlined.GraphicEq),
+    PUBLIC_PLAYLISTS("Public", LorIcons.PublicPlaylists, LorIcons.PublicPlaylists),
+    SEARCH("", Icons.Outlined.Search, Icons.Outlined.Search);
 
     fun getDisplayName(strings: com.lormusic.app.model.AppStrings): String {
         return when (this) {
@@ -139,10 +139,10 @@ enum class YtMusicTab(val label: String, val filled: ImageVector, val outline: I
 }
 
 enum class ScTab(val label: String, val filled: ImageVector, val outline: ImageVector) {
-    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home),
-    CHARTS("Charts", Icons.Filled.Leaderboard, Icons.Outlined.Leaderboard),
-    LIBRARIES("Libraries", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic),
-    SEARCH("", Icons.Filled.Search, Icons.Outlined.Search);
+    HOME("Home", Icons.Outlined.Home, Icons.Outlined.Home),
+    CHARTS("Charts", Icons.Outlined.Leaderboard, Icons.Outlined.Leaderboard),
+    LIBRARIES("Libraries", LorIcons.Library, LorIcons.Library),
+    SEARCH("", Icons.Outlined.Search, Icons.Outlined.Search);
 
     fun getDisplayName(strings: com.lormusic.app.model.AppStrings): String {
         return when (this) {
@@ -204,7 +204,7 @@ fun LorBottomNavBar(
     val view = LocalView.current
     val strings = com.lormusic.app.model.LocalStrings.current
     val density = LocalDensity.current
-    val navBarHeight = 58.dp
+    val navBarHeight = 54.dp
     val innerInset = 4.dp
     val capsuleShape = CircleShape
     val baseSurface = MaterialTheme.colorScheme.surface
@@ -570,7 +570,7 @@ fun YtMusicBottomNavBar(
     val view = LocalView.current
     val strings = com.lormusic.app.model.LocalStrings.current
     val density = LocalDensity.current
-    val navBarHeight = 58.dp
+    val navBarHeight = 54.dp
     val innerInset = 4.dp
     val capsuleShape = CircleShape
     val baseSurface = MaterialTheme.colorScheme.surface
@@ -938,7 +938,7 @@ fun ScMusicBottomNavBar(
     val view = LocalView.current
     val strings = com.lormusic.app.model.LocalStrings.current
     val density = LocalDensity.current
-    val navBarHeight = 58.dp
+    val navBarHeight = 54.dp
     val innerInset = 4.dp
     val capsuleShape = CircleShape
     val baseSurface = MaterialTheme.colorScheme.surface
@@ -1238,7 +1238,7 @@ private fun LorTabItem(
             imageVector = if (isSelected) filledIcon else outlineIcon,
             contentDescription = label,
             tint = if (isSelected || isYtBadge) MaterialTheme.colorScheme.primary else contentColor,
-            modifier = Modifier.size(if (showLabels) 22.dp else 26.dp)
+            modifier = Modifier.size(if (showLabels) 23.dp else 27.dp)
         )
         if (showLabels) {
             Spacer(Modifier.height(2.dp))
