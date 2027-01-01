@@ -226,19 +226,39 @@ internal fun LyricsScreen(
                         } }
                         when {
                             isLoading -> {
-                                val searchPhrases = remember {
-                                    listOf(
-                                        "Текст почти готов",
-                                        "Ищем слова",
-                                        "Сверяемся с текстовкой",
-                                        "Заглядываем в архив",
-                                        "Текст загружается",
-                                        "Выстраиваем строки",
-                                        "Слова уже в пути",
-                                        "Слова почти найдены",
-                                        "Загружаем текст",
-                                        "Достаем куплеты"
-                                    )
+                                val searchPhrases = remember(strings) {
+                                    when (strings) {
+                                        com.lormusic.app.model.StringsRu -> listOf(
+                                            "Текст почти готов", "Ищем слова", "Сверяемся с текстовкой", "Заглядываем в архив",
+                                            "Текст загружается", "Выстраиваем строки", "Слова уже в пути", "Слова почти найдены",
+                                            "Загружаем текст", "Достаем куплеты"
+                                        )
+                                        com.lormusic.app.model.StringsUk -> listOf(
+                                            "Текст майже готовий", "Шукаємо слова", "Звіряємося з текстом", "Заглядаємо в архів",
+                                            "Текст завантажується", "Вибудовуємо рядки", "Слова вже в дорозі", "Слова майже знайдено",
+                                            "Завантажуємо текст", "Дістаємо куплети"
+                                        )
+                                        com.lormusic.app.model.StringsDe -> listOf(
+                                            "Text ist fast fertig", "Suche nach Wörtern", "Abgleich mit Songtext", "Blick ins Archiv",
+                                            "Text wird geladen", "Zeilen werden sortiert", "Wörter sind unterwegs", "Text fast gefunden",
+                                            "Lade Songtext", "Hole die Strophen"
+                                        )
+                                        com.lormusic.app.model.StringsPl -> listOf(
+                                            "Tekst prawie gotowy", "Szukamy słów", "Sprawdzamy tekst", "Zaglądamy do archiwum",
+                                            "Ładowanie tekstu", "Układamy wersy", "Słowa już w drodze", "Słowa prawie znalezione",
+                                            "Pobieramy tekst", "Wyciągamy zwrotki"
+                                        )
+                                        com.lormusic.app.model.StringsKk -> listOf(
+                                            "Мәтін дайын болуға жақын", "Сөздерді іздейміз", "Мәтінмен салыстырамыз", "Мұрағатқа қараймыз",
+                                            "Мәтін жүктелуде", "Жолдарды реттейміз", "Сөздер жолда", "Сөздер табылуға жақын",
+                                            "Мәтінді жүктейміз", "Шумақтарды аламыз"
+                                        )
+                                        else -> listOf(
+                                            "Lyrics almost ready", "Searching for words", "Checking the lyrics", "Looking in the archive",
+                                            "Loading lyrics", "Lining up the verses", "Words on the way", "Almost found the words",
+                                            "Fetching lyrics", "Pulling up the verses"
+                                        )
+                                    }
                                 }
                                 var phraseIdx by remember(song.id) { mutableIntStateOf(kotlin.math.abs(song.id.hashCode()) % searchPhrases.size) }
                                 LaunchedEffect(song.id) {

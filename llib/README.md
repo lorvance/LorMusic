@@ -1,4 +1,4 @@
-# LLIB (LorMusic Library) v1.10.2 TEST-1
+# LLIB (LorMusic Library) v1.10.3.1
 
 Официальная клиентская библиотека для безопасного подключения форков к серверам **LorMusic**.
 Версия LLIB синхронизирована с версией **LorMusic**.
@@ -21,11 +21,11 @@
 
 ## Подключение в форк (Android / Gradle)
 
-1. Положите `llib-1.10.2-TEST-1.aar` в папку `app/libs/`.
+1. Положите `llib-1.10.3.1.aar` в папку `app/libs/`.
 2. В `app/build.gradle.kts` добавьте:
 ```kotlin
 dependencies {
-    implementation(files("libs/llib-1.10.2-TEST-1.aar"))
+    implementation(files("libs/llib-1.10.3.1.aar"))
 }
 ```
 3. Инициализируйте при старте приложения:
@@ -64,7 +64,8 @@ LlibClient.news.postComment(
 ).getOrThrow()
 ```
 
-## Что нового в LLIB 1.10.2 TEST-1
-- Поддержка голосовых сообщений (`voiceBase64`, `voiceDurationMs`, `voiceUrl`) и файлов (`fileBase64`, `fileName`, `fileUrl`, `fileSize`) в комментариях к новостям (с автоматическим fallback `"This message is not available in your version"` для старых версий).
-- Поддержка 3-цветных градиентных ников (`nickColorMid`) в `LlibUser`, `LlibComment` и `auth.updateProfile`.
-- Поддержка загрузки видео/GIF аватаров (`avatarBase64`, `avatarExt`) и баннеров (`bannerBase64`, `bannerExt`) в `auth.updateProfile`.
+## Что нового в LLIB 1.10.3.1
+- Поддержка отправки анимированных GIF в личных сообщениях (`imageMime = "image/gif"` в `social.sendDirectMessage`) и в комментариях (`fileName = "*.gif"`).
+- Добавлен метод `lorraine.getGemmaStatus()` возвращающий `"ready"`, `"offline"` или `"unavailable"` для отображения статуса доступности Gemma 2.
+- Исправлены серверные эндпоинты редактирования и удаления личных сообщений (`/dm/edit`, `/dm/delete`).
+- Синхронизирована версия клиента и заголовков с **LorMusic 1.10.3.1**.

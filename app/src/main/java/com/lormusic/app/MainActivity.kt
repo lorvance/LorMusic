@@ -1955,9 +1955,13 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
             }
         }
 
-        if (showFriendsScreen) {
+        AnimatedVisibility(
+            visible = showFriendsScreen,
+            enter = slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(220)),
+            exit = slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(170))
+        ) {
             var friendsBackProgress by remember { mutableFloatStateOf(0f) }
-            BackHandler(previewOverride = { friendsBackProgress = it }, enabled = true) { showFriendsScreen = false }
+            BackHandler(previewOverride = { friendsBackProgress = it }, enabled = showFriendsScreen) { showFriendsScreen = false }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1966,6 +1970,11 @@ fun LorMusicMainContent(playerViewModel: PlayerViewModel) {
                 com.lormusic.app.ui.screens.FriendsScreen(
                     enableBlur = effectiveEnableBlur,
                     useLiquidGlass = effectiveUseLiquidGlass,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    onTogglePlay = playerViewModel::togglePlayPause,
+                    onNext = playerViewModel::skipNext,
+                    onOpenPlayer = { showNowPlaying = true },
                     onOpenUserProfile = { uid ->
                         showFriendsScreen = false
                         publicProfileUserId = uid

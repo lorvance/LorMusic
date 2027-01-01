@@ -212,6 +212,97 @@ internal fun RunningLyrics(lines: List<LyricLine>, active: Int, clock: () -> Lon
     }
 }
 
+/** Smooth single-line word-by-word sweep for the player's mini-lyrics bar, matching fullscreen [SungLine]. */
+@Composable
+fun MiniSungLine(
+    line: LyricLine,
+    positionMs: Long,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 4)
+    val direction = LocalLayoutDirection.current
+    val density = LocalDensity.current
+    val style = androidx.compose.material3.MaterialTheme.typography.bodyMedium.copy(
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White
+    )
+    var anchorPos by remember(line.content, line.timeStampMs) { mutableLongStateOf(positionMs) }
+    var anchorNanos by remember(line.content, line.timeStampMs) { mutableLongStateOf(System.nanoTime()) }
+    LaunchedEffect(positionMs, isPlaying) {
+        anchorPos = positionMs
+        anchorNanos = System.nanoTime()
+    }
+    var frameTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isPlaying, line.content) {
+        if (!isPlaying) return@LaunchedEffect
+        while (true) {
+            withFrameNanos { frameTick = it }
+        }
+    }
+    val words = remember(line.timedSpans, line.content) {
+        line.timedSpans.filter { it.start in 0 until line.content.length && it.end in (it.start + 1)..line.content.length }
+    }
+    BoxWithConstraints(modifier) {
+        val wide = constraints.maxWidth.coerceAtLeast(1)
+        val laid = remember(line.content, style, wide, direction) {
+            measurer.measure(
+                text = line.content,
+                style = style,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                softWrap = false,
+                maxLines = 1,
+                constraints = Constraints(maxWidth = wide),
+                layoutDirection = direction
+            )
+        }
+        Spacer(
+            Modifier
+                .size(with(density) { DpSize(laid.size.width.toDp(), laid.size.height.toDp()) })
+                .semantics { contentDescription = line.content }
+                .drawBehind {
+                    frameTick
+                    val now = if (isPlaying) {
+                        anchorPos + ((System.nanoTime() - anchorNanos) / 1_000_000L).coerceIn(0L, 600L)
+                    } else anchorPos
+                    if (words.isEmpty()) {
+                        drawText(laid, alpha = 0.94f)
+                        return@drawBehind
+                    }
+                    val em = style.fontSize.toPx()
+                    val bright = Color.White
+                    val dark = Color.White.copy(alpha = 0.40f)
+                    val lineTop = laid.getLineTop(0)
+                    val lineBottom = laid.getLineBottom(0)
+                    val visEnd = laid.getLineEnd(0, visibleEnd = true).coerceAtMost(line.content.length)
+                    for (word in words) {
+                        if (word.start >= visEnd) break
+                        val to = word.end.coerceAtMost(visEnd)
+                        if (to <= word.start) continue
+                        val begin = word.timeMs
+                        val end = word.endTimeMs ?: (begin + 320L)
+                        val len = (end - begin).coerceAtLeast(1L)
+                        val done = ((now - begin) / len.toFloat()).coerceIn(0f, 1f)
+                        val leftBox = laid.getBoundingBox(word.start)
+                        val rightBox = laid.getBoundingBox((to - 1).coerceAtLeast(word.start))
+                        val box = Rect(min(leftBox.left, rightBox.left), lineTop, max(leftBox.right, rightBox.right), lineBottom)
+                        val edge = min(em * 0.65f, box.width.coerceAtLeast(1f))
+                        val span = box.width + edge
+                        val x = box.left + span * done
+                        val brush = when {
+                            done <= 0f -> SolidColor(dark)
+                            done >= 1f -> SolidColor(bright)
+                            else -> Brush.horizontalGradient(listOf(bright, dark), x - edge, x)
+                        }
+                        clipRect(box.left, box.top, box.right, box.bottom) {
+                            drawText(laid, brush = brush)
+                        }
+                    }
+                }
+        )
+    }
+}
+
 /** One line. Each word lifts a little while it is sung, and one which is held long grows and shines, letter by letter. @property light 0 for a line which waits or is over, 1 for the one which is sung. */
 @Composable
 private fun SungLine(line: LyricLine, words: List<LyricSpan>, size: TextUnit, right: Boolean, light: () -> Float, pale: () -> Float, clock: () -> Long) {

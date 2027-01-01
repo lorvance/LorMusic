@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Gif
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Close
@@ -499,10 +500,45 @@ internal fun NewsCommentsFullScreen(
         }
     }
 
+    val pickGif = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    var fname = "animation.gif"
+                    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) fname = c.getString(0).orEmpty().ifBlank { "animation.gif" }
+                    }
+                    if (!fname.endsWith(".gif", ignoreCase = true)) fname = "$fname.gif"
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    withContext(Dispatchers.Main) {
+                        if (bytes != null && bytes.size <= 15_500_000) {
+                            attachedFileBytes = bytes
+                            attachedFileName = fname
+                        } else {
+                            Toast.makeText(context, fileTooLargeMsg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun handlePickedMediaUri(uri: android.net.Uri, name: String) {
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+                if (mime.contains("gif") || name.endsWith(".gif", true)) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    withContext(Dispatchers.Main) {
+                        if (bytes != null && bytes.size <= 15_500_000) {
+                            attachedFileBytes = bytes
+                            attachedFileName = name.ifBlank { "animation.gif" }.let { if (it.endsWith(".gif", true)) it else "$it.gif" }
+                        } else {
+                            Toast.makeText(context, fileTooLargeMsg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    return@runCatching
+                }
                 if (mime.startsWith("video/") || name.endsWith(".mp4", true) || name.endsWith(".webm", true)) {
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     withContext(Dispatchers.Main) {
@@ -992,16 +1028,32 @@ internal fun NewsCommentsFullScreen(
 
                                     if (comment.imageUrl.isNotBlank()) {
                                         val fullUrl = if (comment.imageUrl.startsWith("http")) comment.imageUrl else "${LorAccountManager.serverOrigin()}${comment.imageUrl}"
-                                        RemoteUrlImage(
-                                            url = fullUrl,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(max = 220.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable { openMediaUrl(fullUrl, isVideo = false, senderName = comment.nickname.ifBlank { comment.username }) }
-                                        )
+                                        if (fullUrl.lowercase().substringBefore('?').endsWith(".gif")) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(200.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color.Black.copy(alpha = 0.15f))
+                                                    .clickable { openMediaUrl(fullUrl, isVideo = false, senderName = comment.nickname.ifBlank { comment.username }) }
+                                            ) {
+                                                com.lormusic.app.ui.components.LorBannerMediaView(
+                                                    bannerUrl = fullUrl,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        } else {
+                                            RemoteUrlImage(
+                                                url = fullUrl,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 220.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable { openMediaUrl(fullUrl, isVideo = false, senderName = comment.nickname.ifBlank { comment.username }) }
+                                            )
+                                        }
                                     }
 
                                     if (comment.voiceUrl.isNotBlank()) {
@@ -1097,6 +1149,7 @@ internal fun NewsCommentsFullScreen(
                                         val fullFile = if (comment.fileUrl.startsWith("http")) comment.fileUrl else "${LorAccountManager.serverOrigin()}${comment.fileUrl}"
                                         val fName = comment.fileName.ifBlank { "file" }
                                         val fLow = fName.lowercase()
+                                        val isGifFile = fLow.endsWith(".gif") || fullFile.lowercase().substringBefore('?').endsWith(".gif")
                                         val isVideoFile = fLow.endsWith(".mp4") || fLow.endsWith(".webm") || fLow.endsWith(".mkv") || fLow.endsWith(".mov")
                                         val isAudioFile = fLow.endsWith(".mp3") || fLow.endsWith(".m4a") || fLow.endsWith(".ogg") || fLow.endsWith(".wav") || fLow.endsWith(".flac") || fLow.endsWith(".aac") || fLow.endsWith(".opus")
                                         val fSizeLabel = when {
@@ -1119,6 +1172,21 @@ internal fun NewsCommentsFullScreen(
                                             }
                                         }
                                         when {
+                                            isGifFile -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(200.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(Color.Black.copy(alpha = 0.15f))
+                                                        .clickable { openMediaUrl(fullFile, isVideo = false, senderName = comment.nickname.ifBlank { comment.username }) }
+                                                ) {
+                                                    com.lormusic.app.ui.components.LorBannerMediaView(
+                                                        bannerUrl = fullFile,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
+                                            }
                                             isVideoFile -> {
                                                 Box(
                                                     modifier = Modifier
@@ -1843,6 +1911,21 @@ internal fun NewsCommentsFullScreen(
                 ) {
                     Icon(Icons.Filled.PhotoLibrary, null, tint = colors.onSurface, modifier = Modifier.size(20.dp))
                     Text(attachPhotoLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.onSurface)
+                }
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showAttachMenu = false
+                            pickGif.launch(arrayOf("image/gif"))
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Filled.Gif, null, tint = colors.onSurface, modifier = Modifier.size(22.dp))
+                    Text("GIF", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = colors.onSurface)
                 }
                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.25f), modifier = Modifier.padding(horizontal = 12.dp))
                 Row(

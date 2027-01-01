@@ -91,6 +91,7 @@ fun LorShareBottomSheet(
         shape = sheetShape,
         containerColor = if (!isPureMy && appBlur && activeHaze != null) Color.Transparent else colors.surfaceContainerHigh,
         contentColor = colors.onSurface,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = null
     ) {
         val sheetMod = if (!isPureMy && appBlur && activeHaze != null) {

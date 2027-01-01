@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
@@ -113,22 +114,25 @@ private enum class LorraineStatus {
     STUDYING_GITHUB_USER
 }
 
-private suspend fun isGemmaModelReady(endpoint: String): Boolean = withContext(Dispatchers.IO) {
+private suspend fun fetchGemmaModelStatus(endpoint: String): String = withContext(Dispatchers.IO) {
     runCatching {
         val base = endpoint.substringBefore("/v1/chat/completions").trimEnd('/')
         val conn = URL("$base/v1/model/status?model=gemma2").openConnection() as HttpsURLConnection
-        conn.connectTimeout = 4000
-        conn.readTimeout = 4000
+        conn.connectTimeout = 3500
+        conn.readTimeout = 3500
         conn.requestMethod = "GET"
         try {
-            if (conn.responseCode !in 200..299) return@runCatching false
+            if (conn.responseCode !in 200..299) return@runCatching "unavailable"
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(body).optString("status") == "ready"
+            JSONObject(body).optString("status", "unavailable")
         } finally {
             conn.disconnect()
         }
-    }.getOrDefault(false)
+    }.getOrDefault("unavailable")
 }
+
+private suspend fun isGemmaModelReady(endpoint: String): Boolean =
+    fetchGemmaModelStatus(endpoint) == "ready"
 
 private fun buildExtraSystemPrompt(
     language: String,
@@ -1688,6 +1692,12 @@ internal fun LorraineScreen(
                                 .padding(start = 52.dp, top = 58.dp)
                         ) {
                             var expandReasoning by remember { mutableStateOf(false) }
+                            var gemmaStatus by remember { mutableStateOf("ready") }
+                            LaunchedEffect(showReasoningMenu) {
+                                if (showReasoningMenu && !LorraineStore.isUsingOwnKey() && endpoint.isNotBlank()) {
+                                    gemmaStatus = fetchGemmaModelStatus(endpoint)
+                                }
+                            }
                             val subArrowRot by animateFloatAsState(
                                 targetValue = if (expandReasoning) 180f else 0f,
                                 animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
@@ -1717,10 +1727,20 @@ internal fun LorraineScreen(
                             ) {
                                 LorraineServerModel.entries.forEach { mdl ->
                                     val isSel = mdl == curModel
+                                    val isUnavailable = mdl == LorraineServerModel.GEMMA_2_9B && gemmaStatus == "unavailable"
+                                    val unavailableDesc = when (language.lowercase()) {
+                                        "en" -> "Model currently unavailable"
+                                        "uk" -> "Модель зараз недоступна"
+                                        "de" -> "Modell derzeit nicht verfügbar"
+                                        "pl" -> "Model obecnie niedostępny"
+                                        "kk" -> "Модель қазір қолжетімсіз"
+                                        else -> "Модель сейчас недоступна"
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
+                                            .graphicsLayer { alpha = if (isUnavailable) 0.50f else 1f }
+                                            .clickable(enabled = !isUnavailable) {
                                                 LorraineStore.updateSelectedServerModel(context, mdl)
                                                 showReasoningMenu = false
                                             }
@@ -1729,7 +1749,9 @@ internal fun LorraineScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                                            if (isSel) {
+                                            if (isUnavailable) {
+                                                Icon(Icons.Filled.Lock, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                                            } else if (isSel) {
                                                 Icon(Icons.Filled.Check, null, tint = colors.onSurface, modifier = Modifier.size(19.dp))
                                             }
                                         }
@@ -1741,9 +1763,9 @@ internal fun LorraineScreen(
                                                 color = colors.onSurface
                                             )
                                             Text(
-                                                text = mdl.desc(language),
+                                                text = if (isUnavailable) unavailableDesc else mdl.desc(language),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = colors.onSurfaceVariant
+                                                color = if (isUnavailable) colors.error.copy(alpha = 0.85f) else colors.onSurfaceVariant
                                             )
                                         }
                                     }

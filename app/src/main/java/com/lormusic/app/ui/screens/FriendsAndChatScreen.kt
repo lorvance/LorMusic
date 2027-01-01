@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,6 +30,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.draw.blur
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.BorderStroke
@@ -101,7 +106,12 @@ fun FriendsScreen(
     onOpenUserProfile: (String) -> Unit,
     onPlaySharedTrack: (Song) -> Unit,
     onOpenSharedArtist: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
+    onTogglePlay: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onOpenPlayer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -137,7 +147,19 @@ fun FriendsScreen(
     })
 
     Box(modifier = Modifier.fillMaxSize()) {
-    val curPeer = activeChatPeer
+    AnimatedContent(
+        targetState = activeChatPeer,
+        transitionSpec = {
+            if (targetState != null) {
+                (slideInHorizontally(tween(260)) { it } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(260)) { -it / 4 } + fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(240)) { it } + fadeOut(tween(180)))
+            }
+        },
+        label = "friendChatTransition"
+    ) { curPeer ->
     if (curPeer != null) {
         FriendChatScreen(
             peer = curPeer,
@@ -149,7 +171,12 @@ fun FriendsScreen(
             onClose = {
                 activeChatPeer = null
                 reload()
-            }
+            },
+            currentSong = currentSong,
+            isPlaying = isPlaying,
+            onTogglePlay = onTogglePlay,
+            onNext = onNext,
+            onOpenPlayer = onOpenPlayer
         )
     } else {
     CompositionLocalProvider(
@@ -246,8 +273,17 @@ fun FriendsScreen(
                                                 LorUserBadgesRow(badges = friend.badges, compact = true, centered = false, emblemSize = 13.dp)
                                             }
                                         }
+                                        val localizedLastMsg = when (friend.lastMessage.trim()) {
+                                            "🎵 Трек", "Трек" -> betaText("🎵 Трек", "🎵 Track", "🎵 Трек", "🎵 Titel", "🎵 Utwór")
+                                            "👤 Артист", "Артист" -> betaText("👤 Артист", "👤 Artist", "👤 Виконавець", "👤 Künstler", "👤 Wykonawca")
+                                            "📷 Фото", "Фото" -> betaText("📷 Фото", "📷 Photo", "📷 Фото", "📷 Foto", "📷 Zdjęcie")
+                                            "🎤 Голосовое сообщение", "Голосовое сообщение" -> betaText("🎤 Голосовое сообщение", "🎤 Voice message", "🎤 Голосове повідомлення", "🎤 Sprachnachricht", "🎤 Wiadomość głosowa")
+                                            "📎 Файл", "Файл" -> betaText("📎 Файл", "📎 File", "📎 Файл", "📎 Datei", "📎 Plik")
+                                            "" -> "@${friend.username}"
+                                            else -> friend.lastMessage
+                                        }
                                         Text(
-                                            text = friend.lastMessage.ifBlank { "@${friend.username}" },
+                                            text = localizedLastMsg,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.onSurfaceVariant,
                                             maxLines = 1,
@@ -565,6 +601,7 @@ fun FriendsScreen(
         }
     }
     } // end else (FriendsScreen list)
+    } // end AnimatedContent(activeChatPeer)
 
     viewingProfileUid?.let { uid ->
         var profileBackProgress by remember(uid) { mutableFloatStateOf(0f) }
@@ -609,7 +646,12 @@ fun FriendChatScreen(
     onOpenProfile: () -> Unit,
     onPlaySharedTrack: (Song) -> Unit,
     onOpenSharedArtist: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    currentSong: Song? = null,
+    isPlaying: Boolean = false,
+    onTogglePlay: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onOpenPlayer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -815,7 +857,18 @@ fun FriendChatScreen(
                         Toast.makeText(context, fileTooLargeMsg, Toast.LENGTH_SHORT).show()
                         return@withContext
                     }
-                    if (mime.startsWith("image/") && !mime.contains("gif")) {
+                    if (mime.contains("gif") || name.endsWith(".gif", ignoreCase = true)) {
+                        if (bytes.size <= 10_000_000) {
+                            attachedImageBytes = bytes
+                            attachedImageMime = "image/gif"
+                            attachedFileBytes = null
+                            attachedFileName = null
+                        } else {
+                            attachedFileBytes = bytes
+                            attachedFileName = name.ifBlank { "animation.gif" }.let { if (it.endsWith(".gif", true)) it else "$it.gif" }
+                            attachedImageBytes = null
+                        }
+                    } else if (mime.startsWith("image/")) {
                         attachedImageBytes = bytes
                         attachedImageMime = mime.ifBlank { "image/jpeg" }
                         attachedFileBytes = null
@@ -829,6 +882,19 @@ fun FriendChatScreen(
                     }
                 }
             }
+        }
+    }
+
+    val gifPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            var dispName = "animation.gif"
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) dispName = c.getString(0) ?: "animation.gif"
+                }
+            }
+            if (!dispName.endsWith(".gif", ignoreCase = true)) dispName = "$dispName.gif"
+            handlePickedMediaUri(uri, dispName)
         }
     }
 
@@ -1024,7 +1090,7 @@ fun FriendChatScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().imePadding(),
-                    contentPadding = PaddingValues(top = statusTop + 74.dp, bottom = 104.dp, start = 14.dp, end = 14.dp),
+                    contentPadding = PaddingValues(top = statusTop + if (currentSong != null) 128.dp else 74.dp, bottom = 104.dp, start = 14.dp, end = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     itemsIndexed(messages, key = { _, m -> m.id }) { index, msg ->
@@ -1237,19 +1303,32 @@ fun FriendChatScreen(
                                         }
                                     }
 
-                                    // Photo attachment
+                                    // Photo / GIF attachment
                                     if (msg.imageUrl.isNotBlank()) {
                                         val fullUrl = if (msg.imageUrl.startsWith("http")) msg.imageUrl else "${LorAccountManager.serverOrigin()}${msg.imageUrl}"
-                                        RemoteUrlImage(
-                                            url = fullUrl,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(max = 220.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable { openMediaUrl(fullUrl, isVideo = false, senderName = senderDisplay) }
-                                        )
+                                        if (fullUrl.lowercase().substringBefore('?').endsWith(".gif")) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(200.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color.Black.copy(alpha = 0.15f))
+                                                    .clickable { openMediaUrl(fullUrl, isVideo = false, senderName = senderDisplay) }
+                                            ) {
+                                                LorBannerMediaView(bannerUrl = fullUrl, modifier = Modifier.fillMaxSize())
+                                            }
+                                        } else {
+                                            RemoteUrlImage(
+                                                url = fullUrl,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 220.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable { openMediaUrl(fullUrl, isVideo = false, senderName = senderDisplay) }
+                                            )
+                                        }
                                     }
 
                                     // Voice message
@@ -1329,6 +1408,7 @@ fun FriendChatScreen(
                                         val fullFile = if (msg.fileUrl.startsWith("http")) msg.fileUrl else "${LorAccountManager.serverOrigin()}${msg.fileUrl}"
                                         val fName = msg.fileName.ifBlank { "file" }
                                         val fLow = fName.lowercase()
+                                        val isGifFile = fLow.endsWith(".gif") || fullFile.lowercase().substringBefore('?').endsWith(".gif")
                                         val isVideoFile = fLow.endsWith(".mp4") || fLow.endsWith(".webm") || fLow.endsWith(".mkv") || fLow.endsWith(".mov")
                                         val isAudioFile = fLow.endsWith(".mp3") || fLow.endsWith(".m4a") || fLow.endsWith(".ogg") || fLow.endsWith(".wav") || fLow.endsWith(".flac") || fLow.endsWith(".aac") || fLow.endsWith(".opus")
                                         val fSizeLabel = when {
@@ -1349,6 +1429,18 @@ fun FriendChatScreen(
                                             }.onFailure { Toast.makeText(context, it.message ?: "Error", Toast.LENGTH_SHORT).show() }
                                         }
                                         when {
+                                            isGifFile -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(200.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(Color.Black.copy(alpha = 0.15f))
+                                                        .clickable { openMediaUrl(fullFile, isVideo = false, senderName = senderDisplay) }
+                                                ) {
+                                                    LorBannerMediaView(bannerUrl = fullFile, modifier = Modifier.fillMaxSize())
+                                                }
+                                            }
                                             isVideoFile -> {
                                                 Box(
                                                     modifier = Modifier
@@ -1493,53 +1585,113 @@ fun FriendChatScreen(
                 }
             }
 
-            // Floating top header
-            Row(
+            // Floating top header + compact mini-player
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .liquidGlassBubble(CircleShape, haze, enableBlur, useLiquidGlass)
-                        .clip(CircleShape)
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
-                ) {
-                    IosBackChevron(color = colors.onSurface)
-                }
                 Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(horizontal = 10.dp)
-                        .height(44.dp)
-                        .liquidGlassBubble(RoundedCornerShape(22.dp), haze, enableBlur, useLiquidGlass)
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable(onClick = onOpenProfile)
-                        .padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    if (peer.avatarUrl.isNotBlank()) {
-                        RemoteUrlImage(url = peer.avatarUrl, contentDescription = peer.nickname, contentScale = ContentScale.Crop, modifier = Modifier.size(28.dp).clip(CircleShape))
-                    } else {
-                        IdenticonAvatar(identiconId = peer.identiconId, size = 28.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .liquidGlassBubble(CircleShape, haze, enableBlur, useLiquidGlass)
+                            .clip(CircleShape)
+                            .clickable(onClick = onClose),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IosBackChevron(color = colors.onSurface)
                     }
-                    ColoredNicknameText(
-                        name = peer.nickname,
-                        colorStart = peer.nickColorStart,
-                        colorMid = peer.nickColorMid,
-                        colorEnd = peer.nickColorEnd,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 10.dp)
+                            .height(44.dp)
+                            .liquidGlassBubble(RoundedCornerShape(22.dp), haze, enableBlur, useLiquidGlass)
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenProfile)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (peer.avatarUrl.isNotBlank()) {
+                            RemoteUrlImage(url = peer.avatarUrl, contentDescription = peer.nickname, contentScale = ContentScale.Crop, modifier = Modifier.size(28.dp).clip(CircleShape))
+                        } else {
+                            IdenticonAvatar(identiconId = peer.identiconId, size = 28.dp)
+                        }
+                        ColoredNicknameText(
+                            name = peer.nickname,
+                            colorStart = peer.nickColorStart,
+                            colorMid = peer.nickColorMid,
+                            colorEnd = peer.nickColorEnd,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.size(44.dp))
                 }
-                Spacer(Modifier.size(44.dp))
+
+                if (currentSong != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .liquidGlassBubble(RoundedCornerShape(23.dp), haze, enableBlur, useLiquidGlass)
+                            .clip(RoundedCornerShape(23.dp))
+                            .clickable(onClick = onOpenPlayer)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        SongArtwork(
+                            seed = currentSong.coverColorSeed,
+                            albumArtUri = currentSong.albumArtUri,
+                            songUri = currentSong.uri,
+                            cornerRadius = 8.dp,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentSong.title,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee()
+                            )
+                            Text(
+                                text = currentSong.artist,
+                                fontSize = 10.5.sp,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = onTogglePlay, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = null,
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             // Scroll-to-bottom down arrow
@@ -1771,6 +1923,14 @@ fun FriendChatScreen(
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("GIF") },
+                                leadingIcon = { Icon(Icons.Filled.Gif, null, modifier = Modifier.size(22.dp)) },
+                                onClick = {
+                                    showAttachMenu = false
+                                    gifPickerLauncher.launch(arrayOf("image/gif"))
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text(betaText("Файл", "File", "Файл", "Datei", "Plik")) },
                                 leadingIcon = { Icon(Icons.Filled.AttachFile, null, modifier = Modifier.size(20.dp)) },
                                 onClick = {
@@ -1808,7 +1968,7 @@ fun FriendChatScreen(
                             val titleTxt = when {
                                 editingMsg != null -> betaText("Редактирование", "Editing", "Редагування", "Bearbeiten", "Edycja")
                                 replyTarget != null -> if (replyTarget?.senderId == myId) myNick else peer.nickname
-                                attachedImageBytes != null -> betaText("Фото прикреплено", "Photo attached", "Фото прикріплено", "Foto angehängt", "Dodano zdjęcie")
+                                attachedImageBytes != null -> if (attachedImageMime == "image/gif") "GIF" else betaText("Фото прикреплено", "Photo attached", "Фото прикріплено", "Foto angehängt", "Dodano zdjęcie")
                                 else -> attachedFileName ?: "file"
                             }
                             val subTxt = when {
@@ -1836,8 +1996,13 @@ fun FriendChatScreen(
                     }
                 }
 
-                // Input bar or Voice recording bar
-                if (isRecordingVoice) {
+                // Input bar or Locked Voice recording bar (keep Mic button mounted while holding!)
+                val replyVoiceLabel = betaText("Голосовое сообщение", "Voice message", "Голосове повідомлення", "Sprachnachricht", "Wiadomość głosowa")
+                val replyPhotoLabel = betaText("Фото", "Photo", "Фото", "Foto", "Zdjęcie")
+                val replyFileLabel = betaText("Файл", "File", "Файл", "Datei", "Plik")
+                val replyTrackLabel = betaText("Трек", "Track", "Трек", "Titel", "Utwór")
+
+                if (isRecordingVoice && isVoiceLocked) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1869,26 +2034,18 @@ fun FriendChatScreen(
                                 )
                             }
                         }
-                        if (isVoiceLocked) {
-                            IconButton(onClick = { stopAndSendVoice(cancel = true) }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Filled.Delete, null, tint = colors.error, modifier = Modifier.size(20.dp))
+                        IconButton(onClick = { stopAndSendVoice(cancel = true) }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Filled.Delete, null, tint = colors.error, modifier = Modifier.size(20.dp))
+                        }
+                        Surface(
+                            onClick = { stopAndSendVoice(cancel = false) },
+                            shape = CircleShape,
+                            color = colors.primary,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.ArrowUpward, null, tint = colors.onPrimary, modifier = Modifier.size(19.dp))
                             }
-                            Surface(
-                                onClick = { stopAndSendVoice(cancel = false) },
-                                shape = CircleShape,
-                                color = colors.primary,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.ArrowUpward, null, tint = colors.onPrimary, modifier = Modifier.size(19.dp))
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = betaText("< Отмена  ^ Закрепить", "< Cancel  ^ Lock", "< Скасувати ^ Закріпити", "< Abbrechen ^ Sperren", "< Anuluj ^ Zablokuj"),
-                                fontSize = 11.sp,
-                                color = colors.onSurfaceVariant
-                            )
                         }
                     }
                 } else {
@@ -1902,20 +2059,22 @@ fun FriendChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .liquidGlassBubble(CircleShape, haze, enableBlur, useLiquidGlass)
-                                .clip(CircleShape)
-                                .clickable { showAttachMenu = !showAttachMenu },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = null,
-                                tint = colors.onSurface,
-                                modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = plusRotation }
-                            )
+                        if (!isRecordingVoice) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .liquidGlassBubble(CircleShape, haze, enableBlur, useLiquidGlass)
+                                    .clip(CircleShape)
+                                    .clickable { showAttachMenu = !showAttachMenu },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    tint = colors.onSurface,
+                                    modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = plusRotation }
+                                )
+                            }
                         }
 
                         Row(
@@ -1927,26 +2086,57 @@ fun FriendChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (input.isEmpty()) {
-                                Text(
-                                    text = betaText("Сообщение...", "Message...", "Повідомлення...", "Nachricht...", "Wiadomość..."),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.onSurfaceVariant.copy(alpha = 0.7f)
+                        if (isRecordingVoice) {
+                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFEF5350)))
+                            Text(
+                                text = "%d:%02d".format(voiceRecSeconds / 60, voiceRecSeconds % 60),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = colors.onSurface
+                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                liveAmps.takeLast(14).forEach { v ->
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.5.dp)
+                                            .height(((v / 100f) * 18f).toInt().coerceIn(4, 20).dp)
+                                            .clip(CircleShape)
+                                            .background(colors.primary)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = betaText("< Отмена  ^ Закрепить", "< Cancel  ^ Lock", "< Скасувати ^ Закріпити", "< Abbrechen ^ Sperren", "< Anuluj ^ Zablokuj"),
+                                fontSize = 10.sp,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        } else {
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (input.isEmpty()) {
+                                    Text(
+                                        text = betaText("Сообщение...", "Message...", "Повідомлення...", "Nachricht...", "Wiadomość..."),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurfaceVariant.copy(alpha = 0.7f)
+                                    )
+                                }
+                                BasicTextField(
+                                    value = input,
+                                    onValueChange = { input = it },
+                                    enabled = !sending,
+                                    maxLines = 4,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                                    cursorBrush = SolidColor(colors.primary),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                 )
                             }
-                            BasicTextField(
-                                value = input,
-                                onValueChange = { input = it },
-                                enabled = !sending,
-                                maxLines = 4,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-                                cursorBrush = SolidColor(colors.primary),
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                            )
                         }
 
-                        val hasPayload = input.isNotBlank() || attachedImageBytes != null || attachedFileBytes != null
+                        val hasPayload = !isRecordingVoice && (input.isNotBlank() || attachedImageBytes != null || attachedFileBytes != null)
                         if (hasPayload) {
                             Surface(
                                 onClick = {
@@ -1981,9 +2171,10 @@ fun FriendChatScreen(
                                         val rAuthor = rt?.let { if (it.senderId == myId) myNick else peer.nickname }.orEmpty()
                                         val rText = rt?.text?.ifBlank {
                                             when {
-                                                rt.voiceUrl.isNotBlank() -> "Голосовое сообщение"
-                                                rt.imageUrl.isNotBlank() -> "Фото"
-                                                rt.fileUrl.isNotBlank() -> rt.fileName.ifBlank { "Файл" }
+                                                rt.voiceUrl.isNotBlank() -> replyVoiceLabel
+                                                rt.imageUrl.isNotBlank() -> if (rt.imageUrl.lowercase().endsWith(".gif")) "GIF" else replyPhotoLabel
+                                                rt.fileUrl.isNotBlank() -> rt.fileName.ifBlank { replyFileLabel }
+                                                rt.payloadType == "track" -> replyTrackLabel
                                                 else -> ""
                                             }
                                         }.orEmpty()
@@ -2026,12 +2217,12 @@ fun FriendChatScreen(
                                 }
                             }
                         } else {
-                            // Hold-to-record Mic button (slide LEFT to cancel, slide UP to lock)
+                            // Hold-to-record Mic button (stays mounted while holding; slide LEFT to cancel, slide UP to lock)
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(if (isRecordingVoice) 42.dp else 36.dp)
                                     .clip(CircleShape)
-                                    .background(colors.onSurface.copy(alpha = 0.14f))
+                                    .background(if (isRecordingVoice) Color(0xFFEF5350) else colors.onSurface.copy(alpha = 0.14f))
                                     .pointerInput(Unit) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -2071,7 +2262,12 @@ fun FriendChatScreen(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.Mic, null, tint = colors.onSurface, modifier = Modifier.size(19.dp))
+                                Icon(
+                                    Icons.Filled.Mic,
+                                    null,
+                                    tint = if (isRecordingVoice) Color.White else colors.onSurface,
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
                         }
                         }

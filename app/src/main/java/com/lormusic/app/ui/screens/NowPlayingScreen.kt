@@ -530,34 +530,84 @@ fun NowPlayingScreen(
 
                     Spacer(Modifier.height(4.dp))
 
-                    // Redesigned micro-lyrics line directly below artist with intro/instrumental/loading phrases + word-by-word sync
-                    val introPhrases = remember {
-                        listOf(
-                            "Припев уже близко",
-                            "Чувствуете нарастание?",
-                            "Включаем вокал",
-                            "Песня начинается",
-                            "Первые ноты уже звучат",
-                            "Пока только грув",
-                            "Создаём настроение",
-                            "Разогрев",
-                            "Дайте треку задышать",
-                            "Ещё чуть-чуть"
-                        )
+                    // Redesigned micro-lyrics line directly below artist with localized intro/instrumental/loading phrases + smooth word-by-word sweep
+                    val introPhrases = remember(strings) {
+                        when (strings) {
+                            com.lormusic.app.model.StringsRu -> listOf(
+                                "Припев уже близко", "Чувствуете нарастание?", "Включаем вокал", "Песня начинается",
+                                "Первые ноты уже звучат", "Пока только грув", "Создаём настроение", "Разогрев",
+                                "Дайте треку задышать", "Ещё чуть-чуть"
+                            )
+                            com.lormusic.app.model.StringsUk -> listOf(
+                                "Приспів уже близько", "Відчуваєте наростання?", "Вмикаємо вокал", "Пісня починається",
+                                "Перші ноти вже звучать", "Поки лише грув", "Створюємо настрій", "Розігрів",
+                                "Дайте треку подихати", "Ще трішки"
+                            )
+                            com.lormusic.app.model.StringsDe -> listOf(
+                                "Der Refrain kommt gleich", "Spürst du den Aufbau?", "Gesang setzt gleich ein", "Der Song beginnt",
+                                "Die ersten Töne erklingen", "Noch reiner Groove", "Stimmung entsteht", "Aufwärmen",
+                                "Lass den Track atmen", "Gleich geht's los"
+                            )
+                            com.lormusic.app.model.StringsPl -> listOf(
+                                "Refren już blisko", "Czujesz narastanie?", "Włączamy wokal", "Utwór się zaczyna",
+                                "Pierwsze nuty już grają", "Na razie sam groove", "Budujemy klimat", "Rozgrzewka",
+                                "Daj utworowi odetchnąć", "Jeszcze chwila"
+                            )
+                            com.lormusic.app.model.StringsKk -> listOf(
+                                "Қайырмасы жақын", "Ырғақтың күшеюін сезесіз бе?", "Вокал қосылады", "Ән басталды",
+                                "Алғашқы ноталар шырқалды", "Әзірге тек грув", "Көңіл-күй жасаймыз", "Қыздырыну",
+                                "Трекке тыныстауға мүмкіндік беріңіз", "Тағы сәл"
+                            )
+                            else -> listOf(
+                                "Chorus is coming", "Feel the build-up?", "Vocals coming in", "The song begins",
+                                "First notes are playing", "Just the groove for now", "Setting the mood", "Warming up",
+                                "Let the track breathe", "Just a little more"
+                            )
+                        }
                     }
-                    val loadingPhrases = remember {
-                        listOf(
-                            "Текст почти готов",
-                            "Ищем слова",
-                            "Сверяемся с текстовкой",
-                            "Заглядываем в архив",
-                            "Текст загружается",
-                            "Выстраиваем строки",
-                            "Слова уже в пути",
-                            "Слова почти найдены",
-                            "Загружаем текст",
-                            "Достаем куплеты"
-                        )
+                    val instrumentalWord = remember(strings) {
+                        when (strings) {
+                            com.lormusic.app.model.StringsRu -> "Инструментал"
+                            com.lormusic.app.model.StringsUk -> "Інструментал"
+                            com.lormusic.app.model.StringsDe -> "Instrumental"
+                            com.lormusic.app.model.StringsPl -> "Instrumentalny"
+                            com.lormusic.app.model.StringsKk -> "Инструментал"
+                            else -> "Instrumental"
+                        }
+                    }
+                    val loadingPhrases = remember(strings) {
+                        when (strings) {
+                            com.lormusic.app.model.StringsRu -> listOf(
+                                "Текст почти готов", "Ищем слова", "Сверяемся с текстовкой", "Заглядываем в архив",
+                                "Текст загружается", "Выстраиваем строки", "Слова уже в пути", "Слова почти найдены",
+                                "Загружаем текст", "Достаем куплеты"
+                            )
+                            com.lormusic.app.model.StringsUk -> listOf(
+                                "Текст майже готовий", "Шукаємо слова", "Звіряємося з текстом", "Заглядаємо в архів",
+                                "Текст завантажується", "Вибудовуємо рядки", "Слова вже в дорозі", "Слова майже знайдено",
+                                "Завантажуємо текст", "Дістаємо куплети"
+                            )
+                            com.lormusic.app.model.StringsDe -> listOf(
+                                "Text ist fast fertig", "Suche nach Wörtern", "Abgleich mit Songtext", "Blick ins Archiv",
+                                "Text wird geladen", "Zeilen werden sortiert", "Wörter sind unterwegs", "Text fast gefunden",
+                                "Lade Songtext", "Hole die Strophen"
+                            )
+                            com.lormusic.app.model.StringsPl -> listOf(
+                                "Tekst prawie gotowy", "Szukamy słów", "Sprawdzamy tekst", "Zaglądamy do archiwum",
+                                "Ładowanie tekstu", "Układamy wersy", "Słowa już w drodze", "Słowa prawie znalezione",
+                                "Pobieramy tekst", "Wyciągamy zwrotki"
+                            )
+                            com.lormusic.app.model.StringsKk -> listOf(
+                                "Мәтін дайын болуға жақын", "Сөздерді іздейміз", "Мәтінмен салыстырамыз", "Мұрағатқа қараймыз",
+                                "Мәтін жүктелуде", "Жолдарды реттейміз", "Сөздер жолда", "Сөздер табылуға жақын",
+                                "Мәтінді жүктейміз", "Шумақтарды аламыз"
+                            )
+                            else -> listOf(
+                                "Lyrics almost ready", "Searching for words", "Checking the lyrics", "Looking in the archive",
+                                "Loading lyrics", "Lining up the verses", "Words on the way", "Almost found the words",
+                                "Fetching lyrics", "Pulling up the verses"
+                            )
+                        }
                     }
                     var phraseTick by remember(song.id) { mutableIntStateOf(kotlin.math.abs(song.id.hashCode())) }
                     LaunchedEffect(song.id, isLoadingLyrics) {
@@ -568,7 +618,7 @@ fun NowPlayingScreen(
                     }
 
                     // Triple(animKeyIndex, activeLyricLineOrNull, fallbackText + showMusicNote)
-                    val microLyricState = remember(lyrics, positionMs, isLoadingLyrics, phraseTick, song.id) {
+                    val microLyricState = remember(lyrics, positionMs, isLoadingLyrics, phraseTick, song.id, introPhrases, loadingPhrases, instrumentalWord) {
                         if (isLoadingLyrics) {
                             val txt = loadingPhrases[Math.floorMod(phraseTick, loadingPhrases.size)]
                             Triple(-200 - (phraseTick % 10), null as com.lormusic.app.model.LyricLine?, txt to false)
@@ -597,7 +647,7 @@ fun NowPlayingScreen(
                                             nextLine != null &&
                                             positionMs < nextLine.timeStampMs - 700L
                                         if ((curRaw != null && curRaw.isInstrumental) || endedGap) {
-                                            Triple(-50, null, "Инструментал" to true)
+                                            Triple(-50, null, instrumentalWord to true)
                                         } else {
                                             Triple(idx, curLine, curLine.content to false)
                                         }
@@ -654,39 +704,10 @@ fun NowPlayingScreen(
                                     )
                                 }
                                 if (activeLineObj != null && activeLineObj.timedSpans.isNotEmpty() && activeLineObj.content == lineText) {
-                                    val annotated = androidx.compose.ui.text.buildAnnotatedString {
-                                        val content = activeLineObj.content
-                                        var cursor = 0
-                                        activeLineObj.timedSpans.forEach { sp ->
-                                            val s = sp.start.coerceIn(0, content.length)
-                                            val e = sp.end.coerceIn(s, content.length)
-                                            if (s > cursor) {
-                                                pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.45f)))
-                                                append(content.substring(cursor, s))
-                                                pop()
-                                            }
-                                            val sung = positionMs + 120L >= sp.timeMs
-                                            pushStyle(
-                                                androidx.compose.ui.text.SpanStyle(
-                                                    color = if (sung) Color.White else Color.White.copy(alpha = 0.42f),
-                                                    fontWeight = if (sung) FontWeight.SemiBold else FontWeight.Medium
-                                                )
-                                            )
-                                            append(content.substring(s, e))
-                                            pop()
-                                            cursor = e
-                                        }
-                                        if (cursor < content.length) {
-                                            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.45f)))
-                                            append(content.substring(cursor))
-                                            pop()
-                                        }
-                                    }
-                                    Text(
-                                        text = annotated,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    com.lormusic.app.ui.components.MiniSungLine(
+                                        line = activeLineObj,
+                                        positionMs = positionMs,
+                                        isPlaying = isPlaying
                                     )
                                 } else {
                                     Text(

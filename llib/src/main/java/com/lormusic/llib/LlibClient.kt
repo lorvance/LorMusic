@@ -295,21 +295,157 @@ object LlibClient {
 
         suspend fun deleteComment(commentId: String): Result<Unit> =
             LlibTransport.postJson("/news/comments/delete", JSONObject().put("comment_id", commentId), auth = true).map {}
+
+        suspend fun markCommentsRead(postId: String): Result<Int> =
+            LlibTransport.postJson("/news/comments/read", JSONObject().put("post_id", postId), auth = true)
+                .map { it.optInt("marked", 0) }
+    }
+
+    val social = SocialApi()
+
+    class SocialApi internal constructor() {
+        suspend fun getFriends(): Result<LlibFriendsBundle> =
+            LlibTransport.getJson("/friends", auth = true).map { res ->
+                val fArr = res.optJSONArray("friends") ?: JSONArray()
+                val iArr = res.optJSONArray("incoming") ?: JSONArray()
+                val oArr = res.optJSONArray("outgoing") ?: JSONArray()
+                LlibFriendsBundle(
+                    friends = List(fArr.length()) { parseFriend(fArr.getJSONObject(it)) },
+                    incoming = List(iArr.length()) { parseFriend(iArr.getJSONObject(it)) },
+                    outgoing = List(oArr.length()) { parseFriend(oArr.getJSONObject(it)) }
+                )
+            }
+
+        suspend fun getFriendStatus(userId: String): Result<String> =
+            LlibTransport.getJson("/friends/status?user_id=${enc(userId)}", auth = true)
+                .map { it.optString("status", "none") }
+
+        suspend fun sendFriendRequest(userId: String): Result<String> =
+            LlibTransport.postJson("/friends/request", JSONObject().put("user_id", userId), auth = true)
+                .map { it.optString("status", "pending_out") }
+
+        suspend fun respondFriendRequest(userId: String, accept: Boolean): Result<String> =
+            LlibTransport.postJson("/friends/respond", JSONObject().put("user_id", userId).put("accept", accept), auth = true)
+                .map { it.optString("status", "none") }
+
+        suspend fun removeFriend(userId: String): Result<String> =
+            LlibTransport.postJson("/friends/remove", JSONObject().put("user_id", userId), auth = true)
+                .map { it.optString("status", "none") }
+
+        suspend fun getDirectMessages(peerId: String): Result<List<LlibDirectMessage>> =
+            LlibTransport.getJson("/dm/messages?peer_id=${enc(peerId)}", auth = true).map { res ->
+                val arr = res.optJSONArray("messages") ?: JSONArray()
+                List(arr.length()) { parseDirectMessage(arr.getJSONObject(it)) }
+            }
+
+        suspend fun sendDirectMessage(
+            peerId: String,
+            text: String = "",
+            payloadType: String = "text",
+            payloadJson: String = "",
+            replyToId: String = "",
+            replyToAuthor: String = "",
+            replyToText: String = "",
+            imageBase64: String? = null,
+            imageMime: String = "image/jpeg",
+            voiceBase64: String? = null,
+            voiceDurationMs: Long = 0L,
+            voiceWaveform: List<Int> = emptyList(),
+            fileBase64: String? = null,
+            fileName: String? = null
+        ): Result<LlibDirectMessage> {
+            val body = JSONObject()
+                .put("peer_id", peerId)
+                .put("text", text.trim())
+                .put("payload_type", payloadType)
+            if (payloadJson.isNotBlank()) body.put("payload_json", payloadJson)
+            if (replyToId.isNotBlank()) {
+                body.put("reply_to_id", replyToId)
+                    .put("reply_to_author", replyToAuthor)
+                    .put("reply_to_text", replyToText)
+            }
+            if (!imageBase64.isNullOrBlank()) {
+                body.put("image_base64", imageBase64)
+                    .put("image_mime", imageMime)
+            }
+            if (!voiceBase64.isNullOrBlank()) {
+                val arr = JSONArray()
+                voiceWaveform.forEach { arr.put(it) }
+                body.put("voice_base64", voiceBase64)
+                    .put("voice_duration_ms", voiceDurationMs)
+                    .put("voice_waveform", arr)
+            }
+            if (!fileBase64.isNullOrBlank()) {
+                body.put("file_base64", fileBase64)
+                    .put("file_name", fileName ?: "file")
+            }
+            return LlibTransport.postJson("/dm/send", body, auth = true)
+                .map { parseDirectMessage(it.getJSONObject("message")) }
+        }
+
+        suspend fun editDirectMessage(messageId: String, newText: String): Result<LlibDirectMessage> =
+            LlibTransport.postJson("/dm/edit", JSONObject().put("id", messageId).put("text", newText.trim()), auth = true)
+                .map { parseDirectMessage(it.getJSONObject("message")) }
+
+        suspend fun deleteDirectMessage(messageId: String): Result<Unit> =
+            LlibTransport.postJson("/dm/delete", JSONObject().put("id", messageId), auth = true).map {}
+
+        suspend fun getNotifications(unreadOnly: Boolean = true): Result<List<LlibNotification>> {
+            val suffix = if (unreadOnly) "" else "?all=1"
+            return LlibTransport.getJson("/notifications$suffix", auth = true).map { res ->
+                val arr = res.optJSONArray("notifications") ?: JSONArray()
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    LlibNotification(
+                        id = o.optString("id"),
+                        kind = o.optString("kind"),
+                        fromUserId = o.optString("from_user_id"),
+                        fromNickname = o.optString("from_nickname").ifBlank { o.optString("from_username", "LorMusic") },
+                        fromUsername = o.optString("from_username"),
+                        fromAvatarUrl = o.optString("from_avatar_url"),
+                        postId = o.optString("post_id"),
+                        commentId = o.optString("comment_id"),
+                        text = o.optString("text"),
+                        createdAt = o.optLong("created_at", 0L),
+                        isRead = o.optBoolean("is_read", false)
+                    )
+                }
+            }
+        }
+
+        suspend fun markNotificationsRead(ids: List<String>? = null): Result<Unit> {
+            val body = JSONObject()
+            if (ids != null) {
+                val arr = JSONArray()
+                ids.forEach { arr.put(it) }
+                body.put("ids", arr)
+            }
+            return LlibTransport.postJson("/notifications/read", body, auth = true).map {}
+        }
     }
 
     class LorraineApi internal constructor() {
+        suspend fun getGemmaStatus(): Result<String> =
+            LlibTransport.getJson("/v1/model/status?model=gemma2", auth = false)
+                .map { it.optString("status", "unavailable").ifBlank { "unavailable" } }
+
+        suspend fun isGemmaReady(): Result<Boolean> =
+            getGemmaStatus().map { it == "ready" }
+
         /**
          * Official Lorraine chat endpoint. Custom system prompts are intentionally NOT supported.
          */
         suspend fun chat(
             messages: List<LlibChatMessage>,
-            reasoningLevel: LlibReasoningLevel = LlibReasoningLevel.MEDIUM
+            reasoningLevel: LlibReasoningLevel = LlibReasoningLevel.MEDIUM,
+            model: LlibServerModel = LlibServerModel.GPT_OSS
         ): Result<String> {
             val arr = JSONArray()
             messages.filter { it.role == "user" || it.role == "assistant" }.takeLast(12).forEach { m ->
                 arr.put(JSONObject().put("role", m.role).put("content", m.content.take(4000)))
             }
             val body = JSONObject()
+                .put("model", model.id)
                 .put("messages", arr)
                 .put("max_tokens", reasoningLevel.maxTokens)
                 .put("reasoning_effort", reasoningLevel.id)
@@ -451,7 +587,73 @@ object LlibClient {
             voiceWaveform = wf,
             fileUrl = if (file.isNotBlank()) LlibTransport.fullUrl(file) else "",
             fileName = o.optString("file_name", ""),
-            fileSize = o.optLong("file_size", 0L)
+            fileSize = o.optLong("file_size", 0L),
+            editedAt = o.optLong("edited_at", 0L),
+            readBy = run {
+                val rArr = o.optJSONArray("read_by") ?: JSONArray()
+                List(rArr.length()) { ri ->
+                    val ro = rArr.getJSONObject(ri)
+                    val av = ro.optString("avatar_url", "")
+                    LlibCommentReader(
+                        userId = ro.optString("user_id"),
+                        nickname = ro.optString("nickname").ifBlank { ro.optString("username", "LorMusic") },
+                        username = ro.optString("username"),
+                        avatarUrl = if (av.isNotBlank()) LlibTransport.fullUrl(av) else "",
+                        identiconId = ro.optInt("identicon_id", 1).coerceIn(1, 6),
+                        readAt = ro.optLong("read_at", 0L)
+                    )
+                }
+            }
+        )
+    }
+
+    private fun parseFriend(o: JSONObject): LlibFriendUser {
+        val bArr = o.optJSONArray("badges") ?: JSONArray()
+        val av = o.optString("avatar_url", "")
+        return LlibFriendUser(
+            id = o.optString("id"),
+            publicId = o.optInt("public_id", 0),
+            nickname = o.optString("nickname").ifBlank { o.optString("username", "LorMusic") },
+            username = o.optString("username", ""),
+            avatarUrl = if (av.isNotBlank()) LlibTransport.fullUrl(av) else "",
+            identiconId = o.optInt("identicon_id", 1).coerceIn(1, 6),
+            badges = List(bArr.length()) { bArr.optString(it) }.filter { it.isNotBlank() },
+            nickColorStart = o.optString("nick_color_start", ""),
+            nickColorMid = o.optString("nick_color_mid", ""),
+            nickColorEnd = o.optString("nick_color_end", ""),
+            unreadCount = o.optInt("unread_count", 0),
+            lastMessage = o.optString("last_message", ""),
+            lastMessageAt = o.optLong("last_message_at", o.optLong("updated_at", 0L))
+        )
+    }
+
+    private fun parseDirectMessage(o: JSONObject): LlibDirectMessage {
+        val wfArr = o.optJSONArray("voice_waveform")
+        val wf = if (wfArr != null) List(wfArr.length()) { wfArr.optInt(it, 20) } else emptyList()
+        val img = o.optString("image_url", "")
+        val voice = o.optString("voice_url", "")
+        val file = o.optString("file_url", "")
+        return LlibDirectMessage(
+            id = o.optString("id"),
+            senderId = o.optString("sender_id"),
+            receiverId = o.optString("receiver_id"),
+            text = o.optString("text", ""),
+            payloadType = o.optString("payload_type", "text"),
+            payloadJson = o.optString("payload_json", ""),
+            createdAt = o.optLong("created_at", 0L),
+            replyToId = o.optString("reply_to_id", ""),
+            replyToAuthor = o.optString("reply_to_author", ""),
+            replyToText = o.optString("reply_to_text", ""),
+            imageUrl = if (img.isNotBlank()) LlibTransport.fullUrl(img) else "",
+            voiceUrl = if (voice.isNotBlank()) LlibTransport.fullUrl(voice) else "",
+            voiceDurationMs = o.optLong("voice_duration_ms", 0L),
+            voiceWaveform = wf,
+            fileUrl = if (file.isNotBlank()) LlibTransport.fullUrl(file) else "",
+            fileName = o.optString("file_name", ""),
+            fileSize = o.optLong("file_size", 0L),
+            isRead = o.optInt("is_read", 0) != 0,
+            readAt = o.optLong("read_at", 0L),
+            editedAt = o.optLong("edited_at", 0L)
         )
     }
 }
